@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="cs"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MultiAI</title>
+<style>
+:root{color-scheme:dark;--bg:#111318;--card:#1b1e26;--bd:#2c303b;--fg:#e8e9ee;--mut:#8b90a0;--ac:#6ea8fe}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--bd);padding:8px 12px;display:flex;gap:6px;align-items:center}
+header h1{font-size:16px;margin:0;flex:1}
+button,select,input,textarea{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:8px}
+button{background:var(--ac);color:#06101f;border:0;font-weight:600}
+button.ghost{background:var(--card);color:var(--fg);border:1px solid var(--bd)}
+.panel{padding:8px 12px;border-bottom:1px solid var(--bd);display:none}
+.panel.on{display:block}
+.row{display:flex;gap:6px;margin:6px 0;align-items:center}
+.row>*{min-width:0}
+.row input{flex:1}
+.row select{flex:1}
+.rk{font-size:12px;color:var(--mut);white-space:pre-wrap;margin:4px 0 10px;word-break:break-all}
+#log{padding:12px;padding-bottom:90px}
+.turn{margin-bottom:18px}
+.u{background:#243049;border-radius:12px;padding:8px 12px;margin-bottom:8px;white-space:pre-wrap;word-break:break-word}
+.ans{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:8px 12px;margin-bottom:8px}
+.lab{font-size:12px;color:var(--mut);margin-bottom:4px;word-break:break-all;white-space:pre-wrap}
+.out{white-space:pre-wrap;word-break:break-word}
+#bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--bd);padding:8px 12px;display:flex;gap:8px}
+#inp{flex:1;resize:none;height:44px}
+</style></head><body>
+<header><h1>MultiAI</h1>
+<button class="ghost" onclick="tog('#keys')">Klíče</button>
+<button class="ghost" onclick="tog('#pick')">Modely</button>
+<button class="ghost" onclick="reset()">Nový</button></header>
+<div id="keys" class="panel"></div>
+<div id="pick" class="panel on"></div>
+<div id="log"></div>
+<div id="bar"><textarea id="inp" placeholder="Napiš zprávu…"></textarea><button onclick="send()">Odeslat</button></div>
+<script>
+const $ = s => document.querySelector(s);
+const state = { providers: [], hist: { A: [], B: [] } };
+let sel = {};
+try { sel = JSON.parse(localStorage.getItem('sel') || '{}') || {}; } catch {}
+const tog = s => $(s).classList.toggle('on');
+const JH = { 'Content-Type': 'application/json' };
+async function api(p, o) {
+  const r = await fetch(p, o);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+async function init() {
+  state.providers = await api('/api/providers');
+  renderKeys(); renderPick();
+}
+function renderKeys() {
+  const el = $('#keys'); el.innerHTML = '';
+  state.providers.forEach(p => {
+    const row = document.createElement('div'); row.className = 'row';
+    const lab = document.createElement('span'); lab.style.width = '96px'; lab.textContent = p.name + (p.hasKey ? ' ✓' : '');
+    const inp = document.createElement('input'); inp.type = 'password'; inp.placeholder = p.hasKey ? '(uloženo)' : 'API klíč';
+    const b = document.createElement('button'); b.textContent = 'Uložit';
+    b.onclick = async () => {
+      if (!inp.value && !confirm('Smazat uložený klíč ' + p.name + '?')) return;
+      await api('/api/keys', { method: 'POST', headers: JH, body: JSON.stringify({ id: p.id, key: inp.value }) });
+      await init();
+    };
+    row.append(lab, inp, b); el.append(row);
+  });
+}
+function renderPick() {
+  const el = $('#pick'); el.innerHTML = '';
+  const keyed = state.providers.filter(p => p.hasKey);
+  if (!keyed.length) { el.textContent = 'Nejdřív vlož alespoň jeden klíč (tlačítko Klíče).'; return; }
+  ['A', 'B'].forEach((s, idx) => {
+    let c = sel[s] = sel[s] || {};
+    if (!keyed.some(p => p.id === c.provider)) {
+      const k = keyed[idx] || keyed[0];
+      c.provider = k.id; c.mode = (keyed.length > 1 || idx === 0) ? 'smart' : 'fast'; c.model = '';
+    }
+    c.mode = c.mode || 'smart';
+    const r1 = document.createElement('div'); r1.className = 'row';
+    const tag = document.createElement('b'); tag.textContent = s;
+    const ps = document.createElement('select');
+    ps.innerHTML = keyed.map(p => '<option value="' + p.id + '">' + p.name + '</option>').join('');
+    ps.value = c.provider;
+    const ms = document.createElement('select');
+    ms.innerHTML = '<option value="smart">auto · chytrý</option><option value="fast">auto · rychlý</option><option value="manual">ručně</option>';
+    ms.value = c.mode;
+    const rk = document.createElement('button'); rk.className = 'ghost'; rk.textContent = 'Žebříček';
+    r1.append(tag, ps, ms, rk);
+    const r2 = document.createElement('div'); r2.className = 'row';
+    const m = document.createElement('input'); m.setAttribute('list', 'dl' + s); m.placeholder = 'model'; m.value = c.model || '';
+    const dl = document.createElement('datalist'); dl.id = 'dl' + s;
+    r2.append(m, dl);
+    const inf = document.createElement('div'); inf.className = 'rk';
+    const save = () => {
+      sel[s] = { provider: ps.value, mode: ms.value, model: m.value.trim() };
+      localStorage.setItem('sel', JSON.stringify(sel));
+      r2.style.display = ms.value === 'manual' ? '' : 'none';
+    };
+    const loadList = async () => {
+      try {
+        const l = await api('/api/models?provider=' + ps.value);
+        dl.innerHTML = l.map(x => '<option value="' + x + '">').join('');
+        m.placeholder = 'model (' + l.length + ' dostupných)';
+      } catch (e) { m.placeholder = '⚠ ' + String(e.message).slice(0, 60); }
+    };
+    ps.onchange = () => { m.value = ''; save(); if (ms.value === 'manual') loadList(); };
+    ms.onchange = () => { save(); if (ms.value === 'manual') loadList(); };
+    m.oninput = save;
+    rk.onclick = async () => {
+      inf.textContent = 'načítám…';
+      try {
+        const l = await api('/api/rank?provider=' + ps.value + '&mode=' + (ms.value === 'fast' ? 'fast' : 'smart'));
+        inf.textContent = l.map((x, i) => (i + 1) + '. ' + x.id + (x.cool ? '  ⏸ ' + x.cool + ' min' : '')).join('\n') || '(nic nenalezeno)';
+      } catch (e) { inf.textContent = '⚠ ' + e.message; }
+    };
+    save(); if (ms.value === 'manual') loadList();
+    el.append(r1, r2, inf);
+  });
+}
+function mkBox(s) {
+  const c = sel[s] || {};
+  const d = document.createElement('div'); d.className = 'ans';
+  const h = document.createElement('div'); h.className = 'lab';
+  h.textContent = s + ' · ' + (c.provider || '?') + ' / ' + (c.mode === 'manual' ? (c.model || '?') : 'auto ' + (c.mode === 'fast' ? 'rychlý' : 'chytrý'));
+  const o = document.createElement('div'); o.className = 'out'; o.textContent = '…';
+  d.append(h, o); return { d, o, h };
+}
+async function ask(s, text, box) {
+  const { provider, mode, model } = sel[s] || {};
+  if (!provider || (mode === 'manual' && !model)) { box.o.textContent = 'Vyber poskytovatele (a model, pokud je ručně).'; return; }
+  const h = state.hist[s]; h.push({ role: 'user', content: text });
+  let acc = '';
+  try {
+    const r = await fetch('/api/chat', { method: 'POST', headers: JH, body: JSON.stringify({ provider, mode, model, messages: h }) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || r.status); }
+    const u = r.headers.get('x-used');
+    if (u) {
+      try {
+        const x = JSON.parse(decodeURIComponent(u));
+        box.h.textContent = s + ' · ' + x.provider + ' / ' + x.model + (x.skipped.length ? '\n↷ přeskočeno: ' + x.skipped.map(k => k.model + ' (' + k.why + ')').join(', ') : '');
+      } catch {}
+    }
+    const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+    for (;;) {
+      const { done, value } = await rd.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split('\n'); buf = lines.pop();
+      for (const l of lines) {
+        if (!l.startsWith('data:')) continue;
+        const d = l.slice(5).trim(); if (!d || d === '[DONE]') continue;
+        try {
+          const dl = JSON.parse(d).choices?.[0]?.delta || {};
+          if (dl.content) { acc += dl.content; box.o.textContent = acc; }
+          else if (!acc && (dl.reasoning_content || dl.reasoning)) box.o.textContent = '💭 přemýšlí…';
+        } catch {}
+      }
+    }
+    if (!acc) box.o.textContent = '(prázdná odpověď)';
+    h.push({ role: 'assistant', content: acc });
+  } catch (e) { box.o.textContent = '⚠ ' + e.message; h.pop(); }
+}
+async function send() {
+  const text = $('#inp').value.trim(); if (!text) return;
+  $('#inp').value = '';
+  const turn = document.createElement('div'); turn.className = 'turn';
+  const u = document.createElement('div'); u.className = 'u'; u.textContent = text;
+  const bx = { A: mkBox('A'), B: mkBox('B') };
+  turn.append(u, bx.A.d, bx.B.d); $('#log').append(turn);
+  window.scrollTo(0, document.body.scrollHeight);
+  await Promise.all([ask('A', text, bx.A), ask('B', text, bx.B)]);
+}
+function reset() { state.hist = { A: [], B: [] }; $('#log').innerHTML = ''; }
+init();
+</script></body></html>
