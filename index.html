@@ -46,6 +46,13 @@ button.ghost{background:var(--card);color:var(--fg);border:1px solid var(--bd)}
 .note button{padding:4px 10px;font-size:12px}
 #bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--bd);padding:8px 12px;display:flex;gap:8px}
 #inp{flex:1;resize:none;height:44px}
+.orch{margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid var(--bd)}
+.orch label{flex:1;font-size:12px;color:var(--mut);display:flex;flex-direction:column;gap:2px}
+.orch select{width:100%}
+.step{border:1px solid var(--bd);border-radius:12px;background:var(--card);margin-bottom:8px;padding:6px 12px}
+.step summary{cursor:pointer;margin-bottom:0}
+.step[open] summary{margin-bottom:6px}
+.ans.final{border-color:var(--ac)}
 </style></head><body>
 <header><h1>MultiAI</h1>
 <button class="ghost" onclick="tog('#keys')">Klíče</button>
@@ -57,7 +64,9 @@ button.ghost{background:var(--card);color:var(--fg);border:1px solid var(--bd)}
 <div id="bar"><textarea id="inp" placeholder="Napiš zprávu…"></textarea><button onclick="send()">Odeslat</button></div>
 <script>
 const $ = s => document.querySelector(s);
-const state = { providers: [], hist: { A: [], B: [] } };
+const state = { providers: [], hist: { A: [], B: [] }, dialog: [] };
+let orch = { mode: 'side', first: 'A', reviewer: 'B', planner: 'A', executor: 'B', critic: 'A', judge: 'A', rounds: 1 };
+try { Object.assign(orch, JSON.parse(localStorage.getItem('orch') || '{}')); } catch {}
 let sel = {};
 try { sel = JSON.parse(localStorage.getItem('sel') || '{}') || {}; } catch {}
 const tog = s => $(s).classList.toggle('on');
@@ -91,6 +100,7 @@ function renderPick() {
   const el = $('#pick'); el.innerHTML = '';
   const keyed = state.providers.filter(p => p.hasKey);
   if (!keyed.length) { el.textContent = 'Nejdřív vlož alespoň jeden klíč (tlačítko Klíče).'; return; }
+  el.append(renderOrch());
   ['A', 'B'].forEach((s, idx) => {
     let c = sel[s] = sel[s] || {};
     if (!keyed.some(p => p.id === c.provider)) {
@@ -241,22 +251,20 @@ function addNote(box, msg, retry) {
   if (retry) { const b = document.createElement('button'); b.className = 'ghost'; b.textContent = '↻ Zkusit znovu'; b.onclick = retry; n.append(b); }
   box.d.append(n); box.note = n;
 }
-async function ask(s, text, box) {
+async function runModel(s, messages, box, retry) {
   const { provider, mode, model } = sel[s] || {};
   if (box.note) { box.note.remove(); box.note = null; }
-  if (!provider || (mode === 'manual' && !model)) { plain(box, 'Vyber poskytovatele (a model, pokud je ručně).'); return; }
-  const h = state.hist[s]; h.push({ role: 'user', content: text });
-  const retry = () => { box.acc = ''; plain(box, '…'); ask(s, text, box); };
+  if (!provider || (mode === 'manual' && !model)) { plain(box, 'Vyber poskytovatele (a model, pokud je ručně).'); return { text: '', interrupted: true }; }
   let acc = '', finish = '', done = false, errMsg = '', raw = '', failed = '';
   box.acc = '';
   try {
-    const r = await fetch('/api/chat', { method: 'POST', headers: JH, body: JSON.stringify({ provider, mode, model, messages: h }) });
+    const r = await fetch('/api/chat', { method: 'POST', headers: JH, body: JSON.stringify({ provider, mode, model, messages }) });
     if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || r.status); }
     const u = r.headers.get('x-used');
     if (u) {
       try {
         const x = JSON.parse(decodeURIComponent(u));
-        box.h.textContent = s + ' · ' + x.provider + ' / ' + x.model + (x.skipped.length ? '\n↷ přeskočeno: ' + x.skipped.map(k => k.model + ' (' + k.why + ')').join(', ') : '');
+        box.h.textContent = (box.label || s) + ' · ' + x.provider + ' / ' + x.model + (x.skipped.length ? '\n↷ přeskočeno: ' + x.skipped.map(k => k.model + ' (' + k.why + ')').join(', ') : '');
       } catch {}
     }
     const eat = l0 => {
@@ -289,7 +297,100 @@ async function ask(s, text, box) {
   if (!acc && !note) note = 'prázdná odpověď';
   if (!acc) { plain(box, '⚠ ' + note); addNote(box, '', retry); }
   else if (note) addNote(box, note, interrupted ? retry : null);
-  if (acc && !interrupted) h.push({ role: 'assistant', content: acc }); else h.pop();
+  return { text: acc, interrupted };
+}
+async function ask(s, text, box) {
+  const h = state.hist[s];
+  h.push({ role: 'user', content: text });
+  const retry = () => { box.acc = ''; plain(box, '…'); ask(s, text, box); };
+  const r = await runModel(s, h, box, retry);
+  if (r.text && !r.interrupted) h.push({ role: 'assistant', content: r.text }); else h.pop();
+}
+
+const LANG = ' Odpovídej ve stejném jazyce, v jakém píše uživatel.';
+const PLAN_SYS = 'Jsi plánovač. Rozlož úkol uživatele na jasný, stručný plán v číslovaných krocích, uveď klíčové požadavky, možná rizika a co je potřeba ověřit. Odpověď na samotný úkol NEPIŠ.';
+const EXEC_SYS = 'Jsi pečlivý vykonavatel. Vytvoř kvalitní, věcnou a úplnou odpověď pro uživatele. Pokud dostaneš plán nebo připomínky, řiď se jimi, ale do výstupu je nekopíruj. Vypiš jen výslednou odpověď.';
+const CRIT_SYS = 'Jsi přísný, ale věcný kritik. Posuď odpověď vůči zadání: faktické chyby, chybějící části, logické mezery, nepřesnosti. Nevymýšlej problémy. Pokud je odpověď v pořádku, napiš na první řádek přesně "VERDIKT: OK" a stručně proč. Jinak napiš na první řádek "VERDIKT: OPRAVIT" a pod něj odrážkami konkrétní problémy a jak je opravit.';
+const REVIEW_SYS = 'Jsi druhý nezávislý odborník. Dostaneš zadání a odpověď jiného modelu. Nejdřív pod nadpisem "### Hodnocení" stručně (max. 5 odrážek) napiš, co je správně a co je chybné nebo chybí. Pak pod nadpisem "### ODPOVĚĎ" napiš finální, opravenou a vylepšenou odpověď pro uživatele, srozumitelnou sama o sobě a bez odkazů na "první model".';
+const JUDGE_SYS = 'Jsi rozhodce. Dostaneš zadání a dva návrhy odpovědi. Vytvoř nejlepší finální odpověď: vezmi správné a užitečné části z obou, oprav chyby a vyřeš rozpory. Pokud nejde rozhodnout, výslovně uveď, co je nejisté. Vypiš jen finální odpověď.';
+function mkStep(host, title) {
+  const d = document.createElement('details'); d.className = 'step'; d.open = true;
+  const sm = document.createElement('summary'); sm.className = 'lab'; sm.textContent = title + ' · …';
+  const o = document.createElement('div'); o.className = 'out plain'; o.textContent = '…';
+  d.append(sm, o); host.append(d);
+  return { d, o, h: sm, acc: '', label: title };
+}
+function extractAnswer(t) {
+  const m = t.match(/^#{1,4}\s*ODPOV[ĚE]Ď[^\n]*\n/mi);
+  return m ? t.slice(m.index + m[0].length).trim() : t;
+}
+async function runOrch(kind, text, host) {
+  host.innerHTML = '';
+  const rerun = () => runOrch(kind, text, host);
+  const call = async (slot, title, sys, userMsg, hist) => {
+    const box = mkStep(host, title);
+    const msgs = [];
+    if (sys) msgs.push({ role: 'system', content: sys + LANG });
+    if (hist) msgs.push(...state.dialog);
+    msgs.push({ role: 'user', content: userMsg });
+    const r = await runModel(slot, msgs, box, rerun);
+    if (r.interrupted || !r.text) throw new Error('krok selhal');
+    box.d.open = false;
+    return r.text;
+  };
+  let out = '';
+  try {
+    if (kind === 'pipe') {
+      const plan = await call(orch.planner, '① Plánovač (' + orch.planner + ')', PLAN_SYS, text, true);
+      let ans = await call(orch.executor, '② Vykonavatel (' + orch.executor + ')', EXEC_SYS, 'Úkol uživatele:\n' + text + '\n\nPlán:\n' + plan + '\n\nNapiš finální odpověď pro uživatele.', true);
+      for (let k = 1; k <= orch.rounds; k++) {
+        const crit = await call(orch.critic, '③ Kritik (' + orch.critic + ')' + (orch.rounds > 1 ? ', kolo ' + k : ''), CRIT_SYS, 'Zadání:\n' + text + '\n\nOdpověď k posouzení:\n' + ans, false);
+        if (/VERDIKT:\s*OK/i.test(crit.slice(0, 160))) break;
+        ans = await call(orch.executor, '④ Oprava (' + orch.executor + ')', EXEC_SYS, 'Úkol uživatele:\n' + text + '\n\nTvoje předchozí odpověď:\n' + ans + '\n\nPřipomínky kritika:\n' + crit + '\n\nVypiš opravenou finální odpověď.', true);
+      }
+      out = ans;
+    } else if (kind === 'second') {
+      const a1 = await call(orch.first, '① Odpověď (' + orch.first + ')', null, text, true);
+      const rv = await call(orch.reviewer, '② Kontrola a vylepšení (' + orch.reviewer + ')', REVIEW_SYS, 'Zadání:\n' + text + '\n\nOdpověď prvního modelu:\n' + a1, false);
+      out = extractAnswer(rv);
+    } else {
+      const res = await Promise.allSettled([
+        call('A', '① Návrh A', null, text, true),
+        call('B', '① Návrh B', null, text, true),
+      ]);
+      if (res.some(x => x.status === 'rejected')) throw new Error('krok selhal');
+      out = await call(orch.judge, '② Rozhodce (' + orch.judge + ')', JUDGE_SYS, 'Zadání:\n' + text + '\n\nNávrh A:\n' + res[0].value + '\n\nNávrh B:\n' + res[1].value, false);
+    }
+  } catch { return; }
+  const fin = document.createElement('div'); fin.className = 'ans final';
+  const fh = document.createElement('div'); fh.className = 'lab'; fh.textContent = '✅ Výsledek';
+  const fo = document.createElement('div'); fo.className = 'out'; fo.innerHTML = md(out);
+  fin.append(fh, fo); host.append(fin);
+  state.dialog.push({ role: 'user', content: text }, { role: 'assistant', content: out });
+  window.scrollTo(0, document.body.scrollHeight);
+}
+function renderOrch() {
+  const wrap = document.createElement('div'); wrap.className = 'orch';
+  const sl = (label, key, opts) => {
+    const l = document.createElement('label'); l.textContent = label;
+    const sel2 = document.createElement('select');
+    sel2.innerHTML = opts.map(o => '<option value="' + o[0] + '">' + o[1] + '</option>').join('');
+    sel2.value = String(orch[key]);
+    sel2.onchange = () => { orch[key] = key === 'rounds' ? parseInt(sel2.value, 10) : sel2.value; localStorage.setItem('orch', JSON.stringify(orch)); show(); };
+    l.append(sel2); return l;
+  };
+  const AB = [['A', 'A'], ['B', 'B']];
+  const r0 = document.createElement('div'); r0.className = 'row';
+  r0.append(sl('Režim spolupráce', 'mode', [['side', 'Vedle sebe (A | B)'], ['second', 'Druhý názor'], ['pipe', 'Plánovač → Vykonavatel → Kritik'], ['synth', 'Syntéza (A + B → rozhodce)']]));
+  const rows = {
+    second: [sl('Odpovídá', 'first', AB), sl('Kontroluje', 'reviewer', AB)],
+    pipe: [sl('Plánovač', 'planner', AB), sl('Vykonavatel', 'executor', AB), sl('Kritik', 'critic', AB), sl('Kol revize', 'rounds', [[0, '0'], [1, '1'], [2, '2']])],
+    synth: [sl('Rozhodce', 'judge', AB)],
+  };
+  const holders = {};
+  for (const k in rows) { const d = document.createElement('div'); d.className = 'row'; d.append(...rows[k]); holders[k] = d; }
+  const show = () => { for (const k in holders) holders[k].style.display = orch.mode === k ? '' : 'none'; };
+  wrap.append(r0, ...Object.values(holders)); show(); return wrap;
 }
 
 async function send() {
@@ -297,11 +398,20 @@ async function send() {
   $('#inp').value = '';
   const turn = document.createElement('div'); turn.className = 'turn';
   const u = document.createElement('div'); u.className = 'u'; u.textContent = text;
-  const bx = { A: mkBox('A'), B: mkBox('B') };
-  turn.append(u, bx.A.d, bx.B.d); $('#log').append(turn);
-  window.scrollTo(0, document.body.scrollHeight);
-  await Promise.all([ask('A', text, bx.A), ask('B', text, bx.B)]);
+  turn.append(u);
+  if (orch.mode === 'side') {
+    const bx = { A: mkBox('A'), B: mkBox('B') };
+    turn.append(bx.A.d, bx.B.d); $('#log').append(turn);
+    window.scrollTo(0, document.body.scrollHeight);
+    await Promise.all([ask('A', text, bx.A), ask('B', text, bx.B)]);
+  } else {
+    const host = document.createElement('div'); host.className = 'steps';
+    turn.append(host); $('#log').append(turn);
+    window.scrollTo(0, document.body.scrollHeight);
+    await runOrch(orch.mode, text, host);
+  }
 }
-function reset() { state.hist = { A: [], B: [] }; $('#log').innerHTML = ''; }
+function reset() { state.hist = { A: [], B: [] }; state.dialog = []; $('#log').innerHTML = ''; }
+
 init();
 </script></body></html>
