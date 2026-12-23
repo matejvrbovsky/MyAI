@@ -142,7 +142,7 @@ async function tryOne(c, messages, clientSignal) {
       const text = await up.text().catch(() => '');
       return { ok: false, status: up.status, text: text.slice(0, 1500), retry: up.headers.get('retry-after') };
     }
-    return { ok: true, up };
+    return { ok: true, up, ac };
   } catch (e) {
     clearTimeout(t);
     clientSignal.removeEventListener('abort', onAbort);
@@ -198,8 +198,18 @@ http.createServer(async (req, res) => {
         if (!everOk[ck] || cool[ck]) { everOk[ck] = Date.now(); delete cool[ck]; saveSt(); }
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Used': encodeURIComponent(JSON.stringify({ provider: c.provider, model: c.model, skipped })) });
         const rs = Readable.fromWeb(r.up.body);
-        rs.on('error', () => res.end());
-        rs.pipe(res);
+        let fin = false, tm;
+        const finish = msg => {
+          if (fin) return; fin = true; clearTimeout(tm);
+          if (msg) { try { res.write('data: ' + JSON.stringify({ error: { message: msg } }) + '\n\n'); } catch {} }
+          try { res.end(); } catch {}
+        };
+        const arm = () => { clearTimeout(tm); tm = setTimeout(() => { r.ac.abort(); finish('stream se zasekl (75 s bez dat od poskytovatele)'); }, 75000); };
+        arm();
+        rs.on('data', c => { arm(); if (!fin) res.write(c); });
+        rs.on('end', () => finish());
+        rs.on('error', e => finish('spojení s poskytovatelem se přerušilo: ' + ((e && e.message) || e)));
+        res.on('close', () => { fin = true; clearTimeout(tm); });
         return;
       }
       return json(res, 502, { error: 'Selhaly všechny zkoušené modely: ' + skipped.map(s => s.provider + '/' + s.model + ' (' + s.why + ')').join('; ') });

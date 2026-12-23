@@ -23,7 +23,27 @@ button.ghost{background:var(--card);color:var(--fg);border:1px solid var(--bd)}
 .u{background:#243049;border-radius:12px;padding:8px 12px;margin-bottom:8px;white-space:pre-wrap;word-break:break-word}
 .ans{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:8px 12px;margin-bottom:8px}
 .lab{font-size:12px;color:var(--mut);margin-bottom:4px;word-break:break-all;white-space:pre-wrap}
-.out{white-space:pre-wrap;word-break:break-word}
+.out{word-break:break-word}
+.out.plain{white-space:pre-wrap}
+.out>*:first-child{margin-top:0}
+.out>*:last-child{margin-bottom:0}
+.out p{margin:0 0 8px}
+.out h3,.out h4,.out h5,.out h6{margin:12px 0 6px;line-height:1.3}
+.out h3{font-size:1.15em}.out h4{font-size:1.08em}.out h5,.out h6{font-size:1em}
+.out ul,.out ol{margin:4px 0 8px;padding-left:22px}
+.out li{margin:2px 0}
+.out code{background:#0d0f14;padding:1px 5px;border-radius:5px;font:13px ui-monospace,monospace}
+.out pre{background:#0d0f14;border:1px solid var(--bd);border-radius:8px;padding:8px 10px;overflow-x:auto;margin:6px 0}
+.out pre code{padding:0;background:none}
+.out blockquote{margin:6px 0;padding:2px 10px;border-left:3px solid var(--bd);color:var(--mut)}
+.out a{color:var(--ac)}
+.out hr{border:0;border-top:1px solid var(--bd);margin:10px 0}
+.out .tw{overflow-x:auto;margin:6px 0}
+.out table{border-collapse:collapse;font-size:13px}
+.out th,.out td{border:1px solid var(--bd);padding:4px 8px;text-align:left}
+.out th{background:#222733}
+.note{font-size:12px;color:#e0a96d;margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.note button{padding:4px 10px;font-size:12px}
 #bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--bd);padding:8px 12px;display:flex;gap:8px}
 #inp{flex:1;resize:none;height:44px}
 </style></head><body>
@@ -124,14 +144,111 @@ function mkBox(s) {
   const d = document.createElement('div'); d.className = 'ans';
   const h = document.createElement('div'); h.className = 'lab';
   h.textContent = s + ' · ' + (c.provider || '?') + ' / ' + (c.mode === 'manual' ? (c.model || '?') : 'auto ' + (c.mode === 'fast' ? 'rychlý' : 'chytrý'));
-  const o = document.createElement('div'); o.className = 'out'; o.textContent = '…';
-  d.append(h, o); return { d, o, h };
+  const o = document.createElement('div'); o.className = 'out plain'; o.textContent = '…';
+  d.append(h, o); return { d, o, h, acc: '' };
+}
+function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function inl(s) {
+  const codes = [];
+  s = s.replace(/`([^`\n]+)`/g, (m, c) => { codes.push(c); return '\u0000' + (codes.length - 1) + '\u0000'; });
+  s = s.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  s = s.replace(/\*\*(?=\S)([^\n]*?\S)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/(^|[^*\w])\*(?=\S)([^*\n]*?\S)\*(?!\*)/g, '$1<em>$2</em>');
+  s = s.replace(/~~(?=\S)([^\n]*?\S)~~/g, '<del>$1</del>');
+  return s.replace(/\u0000(\d+)\u0000/g, (m, i) => '<code>' + codes[i] + '</code>');
+}
+function mdList(lines, i) {
+  const re = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+  const items = [];
+  while (i < lines.length) {
+    const m = lines[i].match(re);
+    if (!m) {
+      if (/^\s*$/.test(lines[i]) && i + 1 < lines.length && (re.test(lines[i + 1]) || /^\s{2,}\S/.test(lines[i + 1]))) { i++; continue; }
+      if (items.length && /^\s+\S/.test(lines[i]) && !/^\s*(```|#{1,6}\s|>)/.test(lines[i])) { items[items.length - 1].text += '\n' + lines[i].trim(); i++; continue; }
+      break;
+    }
+    items.push({ ind: m[1].replace(/\t/g, '    ').length, ord: /\d/.test(m[2]), num: parseInt(m[2], 10) || 1, text: m[3] });
+    i++;
+  }
+  let html = '';
+  const stack = [];
+  for (const it of items) {
+    const tag = it.ord ? 'ol' : 'ul';
+    while (stack.length && it.ind < stack[stack.length - 1].ind) html += '</li></' + stack.pop().tag + '>';
+    if (!stack.length || it.ind > stack[stack.length - 1].ind) {
+      html += '<' + tag + (it.ord && it.num !== 1 ? ' start="' + it.num + '"' : '') + '>';
+      stack.push({ ind: it.ind, tag });
+    } else html += '</li>';
+    html += '<li>' + inl(esc(it.text)).replace(/\n/g, '<br>');
+  }
+  while (stack.length) html += '</li></' + stack.pop().tag + '>';
+  return { html, i };
+}
+function md(src) {
+  const lines = src.replace(/\r/g, '').split('\n');
+  const out = [];
+  let i = 0;
+  const isTbl = l => /^\s*\|.*\|\s*$/.test(l);
+  const cells = r => r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+  while (i < lines.length) {
+    const l = lines[i];
+    let m;
+    if (/^\s*```/.test(l)) {
+      const buf = []; i++;
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) { buf.push(lines[i]); i++; }
+      i++;
+      out.push('<pre><code>' + esc(buf.join('\n')) + '</code></pre>');
+      continue;
+    }
+    if (/^\s*$/.test(l)) { i++; continue; }
+    if ((m = l.match(/^(#{1,6})\s+(.*)$/))) {
+      const n = Math.min(m[1].length + 2, 6);
+      out.push('<h' + n + '>' + inl(esc(m[2])) + '</h' + n + '>');
+      i++; continue;
+    }
+    if (/^\s*([-*_])\s*(\1\s*){2,}$/.test(l)) { out.push('<hr>'); i++; continue; }
+    if (/^\s*>/.test(l)) {
+      const buf = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])) { buf.push(lines[i].replace(/^\s*>\s?/, '')); i++; }
+      out.push('<blockquote>' + md(buf.join('\n')) + '</blockquote>');
+      continue;
+    }
+    if (isTbl(l) && i + 1 < lines.length && /-/.test(lines[i + 1]) && /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(lines[i + 1])) {
+      const head = cells(l); i += 2;
+      const rows = [];
+      while (i < lines.length && isTbl(lines[i])) { rows.push(cells(lines[i])); i++; }
+      out.push('<div class="tw"><table><thead><tr>' + head.map(c => '<th>' + inl(esc(c)) + '</th>').join('') + '</tr></thead><tbody>' +
+        rows.map(r => '<tr>' + r.map(c => '<td>' + inl(esc(c)) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>');
+      continue;
+    }
+    if (/^\s*([-*+]|\d+[.)])\s+/.test(l)) { const r = mdList(lines, i); out.push(r.html); i = r.i; continue; }
+    const buf = [l]; i++;
+    while (i < lines.length && !/^\s*$/.test(lines[i]) && !/^\s*(```|#{1,6}\s|>|[-*+]\s|\d+[.)]\s|\|)/.test(lines[i])) { buf.push(lines[i]); i++; }
+    out.push('<p>' + inl(esc(buf.join('\n'))).replace(/\n/g, '<br>') + '</p>');
+  }
+  return out.join('');
+}
+
+function plain(box, t) { box.o.className = 'out plain'; box.o.textContent = t; }
+function paint(box) {
+  if (box._p) return;
+  box._p = 1;
+  requestAnimationFrame(() => { box._p = 0; box.o.className = 'out'; box.o.innerHTML = md(box.acc); });
+}
+function addNote(box, msg, retry) {
+  const n = document.createElement('div'); n.className = 'note';
+  if (msg) { const t = document.createElement('span'); t.textContent = '⚠ ' + msg; n.append(t); }
+  if (retry) { const b = document.createElement('button'); b.className = 'ghost'; b.textContent = '↻ Zkusit znovu'; b.onclick = retry; n.append(b); }
+  box.d.append(n); box.note = n;
 }
 async function ask(s, text, box) {
   const { provider, mode, model } = sel[s] || {};
-  if (!provider || (mode === 'manual' && !model)) { box.o.textContent = 'Vyber poskytovatele (a model, pokud je ručně).'; return; }
+  if (box.note) { box.note.remove(); box.note = null; }
+  if (!provider || (mode === 'manual' && !model)) { plain(box, 'Vyber poskytovatele (a model, pokud je ručně).'); return; }
   const h = state.hist[s]; h.push({ role: 'user', content: text });
-  let acc = '';
+  const retry = () => { box.acc = ''; plain(box, '…'); ask(s, text, box); };
+  let acc = '', finish = '', done = false, errMsg = '', raw = '', failed = '';
+  box.acc = '';
   try {
     const r = await fetch('/api/chat', { method: 'POST', headers: JH, body: JSON.stringify({ provider, mode, model, messages: h }) });
     if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || r.status); }
@@ -142,25 +259,39 @@ async function ask(s, text, box) {
         box.h.textContent = s + ' · ' + x.provider + ' / ' + x.model + (x.skipped.length ? '\n↷ přeskočeno: ' + x.skipped.map(k => k.model + ' (' + k.why + ')').join(', ') : '');
       } catch {}
     }
+    const eat = l0 => {
+      const l = l0.replace(/\r$/, '');
+      if (!l.startsWith('data:')) { if (l.trim() && raw.length < 600) raw += l + '\n'; return; }
+      const d = l.slice(5).trim(); if (!d) return;
+      if (d === '[DONE]') { done = true; return; }
+      let j; try { j = JSON.parse(d); } catch { return; }
+      if (j.error) { errMsg = j.error.message || JSON.stringify(j.error).slice(0, 300); return; }
+      const ch = j.choices && j.choices[0], dl = (ch && ch.delta) || {};
+      if (dl.content) { acc += dl.content; box.acc = acc; paint(box); }
+      else if (!acc && (dl.reasoning_content || dl.reasoning)) plain(box, '💭 přemýšlí…');
+      if (ch && ch.finish_reason) finish = ch.finish_reason;
+    };
     const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
     for (;;) {
-      const { done, value } = await rd.read(); if (done) break;
+      const { done: dn, value } = await rd.read(); if (dn) break;
       buf += dec.decode(value, { stream: true });
       const lines = buf.split('\n'); buf = lines.pop();
-      for (const l of lines) {
-        if (!l.startsWith('data:')) continue;
-        const d = l.slice(5).trim(); if (!d || d === '[DONE]') continue;
-        try {
-          const dl = JSON.parse(d).choices?.[0]?.delta || {};
-          if (dl.content) { acc += dl.content; box.o.textContent = acc; }
-          else if (!acc && (dl.reasoning_content || dl.reasoning)) box.o.textContent = '💭 přemýšlí…';
-        } catch {}
-      }
+      lines.forEach(eat);
     }
-    if (!acc) box.o.textContent = '(prázdná odpověď)';
-    h.push({ role: 'assistant', content: acc });
-  } catch (e) { box.o.textContent = '⚠ ' + e.message; h.pop(); }
+    if (buf.trim()) eat(buf);
+  } catch (e) { failed = String(e.message || e); }
+  if (acc) { box.o.className = 'out'; box.o.innerHTML = md(acc); }
+  const interrupted = !!(errMsg || failed || (!finish && !done));
+  let note = errMsg || failed;
+  if (!note && interrupted) note = raw.trim().slice(0, 300) || (acc ? 'spojení se ukončilo dřív, než model dokončil odpověď' : 'prázdná odpověď');
+  if (!note && finish === 'length') note = 'odpověď byla zkrácena limitem délky';
+  else if (!note && finish && finish !== 'stop' && finish !== 'end_turn') note = 'model skončil důvodem: ' + finish;
+  if (!acc && !note) note = 'prázdná odpověď';
+  if (!acc) { plain(box, '⚠ ' + note); addNote(box, '', retry); }
+  else if (note) addNote(box, note, interrupted ? retry : null);
+  if (acc && !interrupted) h.push({ role: 'assistant', content: acc }); else h.pop();
 }
+
 async function send() {
   const text = $('#inp').value.trim(); if (!text) return;
   $('#inp').value = '';
