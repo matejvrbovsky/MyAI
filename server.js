@@ -15,7 +15,7 @@ const keysOf = () => loadCfg().keys || {};
 const readBody = req => new Promise(r => { let d = ''; req.on('data', c => d += c); req.on('end', () => { try { r(JSON.parse(d || '{}')); } catch { r({}); } }); });
 const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
 
-const BAD = /(embed|rerank|tts|whisper|speech|audio|live|transcri|guard|safety|moderat|image|imagen|veo|video|flux|diffusion|retriev|ocr|parse|clip|translate|aqa|robot|computer-use|lyria|reward|bge|parakeet|canary|riva|trellis|sdxl|cosmos|nvclip|paligemma)/i;
+const BAD = /(embed|rerank|tts|whisper|speech|audio|live|transcri|guard|safety|moderat|image|imagen|veo|video|flux|diffusion|retriev|ocr|parse|clip|translate|aqa|robot|computer-use|lyria|reward|bge|parakeet|canary|riva|trellis|sdxl|cosmos|nvclip|paligemma|deep-?research|banana|genie|antigravity|learnlm)/i;
 
 let fresh = { t: 0, map: {} };
 async function freshMap() {
@@ -62,14 +62,16 @@ function info(id) {
   const nums = (stripped.match(/\d+(?:\.\d+)?/g) || []).map(parseFloat).filter(n => n < 100);
   const version = nums.length ? nums[0] : 0;
   const fam = stripped.replace(/\d+(?:\.\d+)?/g, '').replace(/[^a-z]+/g, '-');
+  const tk = new Set(name.split(/[^a-z0-9]+/));
+  const has = (...w) => w.some(x => tk.has(x));
   let q;
   if (params) q = Math.log2(params);
-  else if (/ultra|opus|max|heavy/.test(name)) q = 10;
-  else if (/pro|super|large|plus|premium/.test(name)) q = 9;
-  else if (/lite|mini|nano|small|haiku|bolt|instant|tiny/.test(name)) q = 5.5;
-  else if (/flash|medium|sonnet/.test(name)) q = 7.5;
+  else if (has('ultra', 'opus', 'max', 'heavy')) q = 10;
+  else if (has('pro', 'super', 'large', 'plus', 'premium')) q = 9;
+  else if (has('lite', 'mini', 'nano', 'small', 'haiku', 'bolt', 'instant', 'tiny')) q = 5.5;
+  else if (has('flash', 'medium', 'sonnet')) q = 7.5;
   else q = 8;
-  if (/preview|exp|beta|alpha/.test(name)) q -= 0.3;
+  if (has('preview', 'exp', 'experimental', 'beta', 'alpha')) q -= 0.3;
   return { name, params, version, fam, q };
 }
 
@@ -93,16 +95,21 @@ async function rankModels(list, mode) {
   return arr.sort((a, b) => b.q - a.q || b.version - a.version || b.created - a.created);
 }
 
-const cool = {};
+const ST = path.join(CFG_DIR, 'state.json');
+let st = { cool: {}, ok: {} };
+try { st = { cool: {}, ok: {}, ...JSON.parse(fs.readFileSync(ST, 'utf8')) }; } catch {}
+const cool = st.cool, everOk = st.ok;
+const saveSt = () => { try { fs.mkdirSync(CFG_DIR, { recursive: true }); fs.writeFileSync(ST, JSON.stringify(st)); } catch {} };
 const coolKey = c => c.provider + '|' + c.model;
 function penalize(c, r) {
   let ms = 300000;
   const t = r.text || '';
-  if (r.status === 429) ms = /limit:\s*0/.test(t) ? 6 * 3600 * 1000 : Math.min(600000, (parseInt(r.retry) || 60) * 1000);
+  if (r.status === 429) ms = /limit:\s*0/.test(t) ? 6 * 3600 * 1000 : (everOk[coolKey(c)] ? Math.min(600000, (parseInt(r.retry) || 60) * 1000) : 1200000);
   else if (r.status === 404 || r.status === 410 || r.status === 403) ms = 1800000;
   else if (r.status === 400) ms = /degraded|not found|unavailable|deprecated|no longer|decommission|not supported|does not exist|access|disabled/i.test(t) ? 1800000 : 120000;
   else if (r.status === 401) ms = 600000;
   cool[coolKey(c)] = Date.now() + ms;
+  saveSt();
 }
 
 async function candidates(pid, mode) {
@@ -110,7 +117,7 @@ async function candidates(pid, mode) {
   const add = async (p, n) => {
     try { const r = await rankModels(await listModels(p), mode); r.slice(0, n).forEach(m => out.push({ provider: p, model: m.id })); } catch {}
   };
-  await add(pid, 12);
+  await add(pid, 16);
   for (const o of Object.keys(PROVIDERS)) if (o !== pid && keys[o]) await add(o, 2);
   const now = Date.now();
   return [...out.filter(c => (cool[coolKey(c)] || 0) <= now), ...out.filter(c => (cool[coolKey(c)] || 0) > now)];
@@ -133,7 +140,7 @@ async function tryOne(c, messages, clientSignal) {
     if (!up.ok) {
       clientSignal.removeEventListener('abort', onAbort);
       const text = await up.text().catch(() => '');
-      return { ok: false, status: up.status, text: text.slice(0, 300), retry: up.headers.get('retry-after') };
+      return { ok: false, status: up.status, text: text.slice(0, 1500), retry: up.headers.get('retry-after') };
     }
     return { ok: true, up };
   } catch (e) {
@@ -183,10 +190,12 @@ http.createServer(async (req, res) => {
       const cands = mode === 'manual' ? [{ provider, model }] : await candidates(provider, mode);
       if (!cands.length) return json(res, 400, { error: 'nenašel jsem žádné použitelné modely (zkontroluj klíč)' });
       const skipped = [];
-      for (const c of cands.slice(0, 8)) {
+      for (const c of cands.slice(0, 16)) {
         if (cac.signal.aborted) return res.end();
         const r = await tryOne(c, messages, cac.signal);
         if (!r.ok) { penalize(c, r); skipped.push({ provider: c.provider, model: c.model, why: r.status || 'síť' }); continue; }
+        const ck = coolKey(c);
+        if (!everOk[ck] || cool[ck]) { everOk[ck] = Date.now(); delete cool[ck]; saveSt(); }
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Used': encodeURIComponent(JSON.stringify({ provider: c.provider, model: c.model, skipped })) });
         const rs = Readable.fromWeb(r.up.body);
         rs.on('error', () => res.end());
