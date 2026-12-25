@@ -2,6 +2,8 @@
 <html lang="cs"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MultiAI</title>
+<link rel="stylesheet" href="/katex/katex.min.css">
+<script defer src="/katex/katex.min.js"></script>
 <style>
 :root{color-scheme:dark;--bg:#111318;--card:#1b1e26;--bd:#2c303b;--fg:#e8e9ee;--mut:#8b90a0;--ac:#6ea8fe}
 *{box-sizing:border-box}
@@ -42,6 +44,9 @@ button.ghost{background:var(--card);color:var(--fg);border:1px solid var(--bd)}
 .out table{border-collapse:collapse;font-size:13px}
 .out th,.out td{border:1px solid var(--bd);padding:4px 8px;text-align:left}
 .out th{background:#222733}
+.out .mathb{overflow-x:auto;overflow-y:hidden;margin:6px 0}
+.out .katex-display{overflow-x:auto;overflow-y:hidden;margin:.4em 0}
+.out pre.mathraw{color:var(--mut)}
 .note{font-size:12px;color:#e0a96d;margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .note button{padding:4px 10px;font-size:12px}
 #bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--bd);padding:8px 12px;display:flex;gap:8px}
@@ -158,13 +163,33 @@ function mkBox(s) {
   d.append(h, o); return { d, o, h, acc: '' };
 }
 function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function unesc(s) { return s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&'); }
+const texCache = new Map();
+function tex(src, display, orig) {
+  const k = (display ? 'D' : 'I') + src;
+  if (texCache.has(k)) return texCache.get(k);
+  let h;
+  if (typeof katex !== 'undefined') {
+    try { h = katex.renderToString(src, { displayMode: display, throwOnError: false, strict: 'ignore', trust: false }); } catch (e) {}
+  }
+  if (h === undefined) return display ? '<pre class="mathraw">' + esc(orig) + '</pre>' : esc(orig);
+  if (texCache.size > 500) texCache.clear();
+  texCache.set(k, h);
+  return h;
+}
 function inl(s) {
-  const codes = [];
+  const codes = [], maths = [];
   s = s.replace(/`([^`\n]+)`/g, (m, c) => { codes.push(c); return '\u0000' + (codes.length - 1) + '\u0000'; });
+  const mk = (src, display, orig) => { maths.push(tex(unesc(src), display, unesc(orig))); return '\u0001' + (maths.length - 1) + '\u0001'; };
+  s = s.replace(/\$\$([^\n]+?)\$\$/g, (m, a) => mk(a, true, m));
+  s = s.replace(/\\\[([^\n]+?)\\\]/g, (m, a) => mk(a, true, m));
+  s = s.replace(/\\\(([^\n]+?)\\\)/g, (m, a) => mk(a, false, m));
+  s = s.replace(/(^|[^\\\w$])\$([^\s$](?:[^$\n]*?[^\s$\\])?)\$(?!\d)/g, (m, p, a) => p + mk(a, false, '$' + a + '$'));
   s = s.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
   s = s.replace(/\*\*(?=\S)([^\n]*?\S)\*\*/g, '<strong>$1</strong>');
   s = s.replace(/(^|[^*\w])\*(?=\S)([^*\n]*?\S)\*(?!\*)/g, '$1<em>$2</em>');
   s = s.replace(/~~(?=\S)([^\n]*?\S)~~/g, '<del>$1</del>');
+  s = s.replace(/\u0001(\d+)\u0001/g, (m, i) => maths[i]);
   return s.replace(/\u0000(\d+)\u0000/g, (m, i) => '<code>' + codes[i] + '</code>');
 }
 function mdList(lines, i) {
@@ -211,6 +236,35 @@ function md(src) {
       continue;
     }
     if (/^\s*$/.test(l)) { i++; continue; }
+    if (/^\s*(\$\$|\\\[)/.test(l)) {
+      const t = l.trim(), o = t.startsWith('$$') ? '$$' : '\\[', c = o === '$$' ? '$$' : '\\]';
+      let body = t.slice(o.length), after = '', closed = false, j = i;
+      let k = body.indexOf(c);
+      if (k >= 0) { after = body.slice(k + c.length); body = body.slice(0, k); closed = true; }
+      else {
+        while (++j < lines.length) {
+          k = lines[j].indexOf(c);
+          if (k >= 0) { body += '\n' + lines[j].slice(0, k); after = lines[j].slice(k + c.length); closed = true; break; }
+          body += '\n' + lines[j];
+        }
+      }
+      if (closed) {
+        out.push('<div class="mathb">' + tex(unesc(esc(body.trim())), true, o + body + c) + '</div>');
+        if (after.trim()) out.push('<p>' + inl(esc(after.trim())) + '</p>');
+        i = j + 1; continue;
+      }
+      out.push('<pre class="mathraw">' + esc(lines.slice(i).join('\n')) + '</pre>');
+      i = lines.length; continue;
+    }
+    const env = l.match(/^\s*\\begin\{(equation|align|gather|alignat)(\*?)\}/);
+    if (env) {
+      const endTok = '\\end{' + env[1] + env[2] + '}';
+      let body = l, j = i, closed = l.includes(endTok);
+      while (!closed && ++j < lines.length) { body += '\n' + lines[j]; if (lines[j].includes(endTok)) closed = true; }
+      if (closed) { out.push('<div class="mathb">' + tex(body.trim(), true, body) + '</div>'); i = j + 1; continue; }
+      out.push('<pre class="mathraw">' + esc(lines.slice(i).join('\n')) + '</pre>');
+      i = lines.length; continue;
+    }
     if ((m = l.match(/^(#{1,6})\s+(.*)$/))) {
       const n = Math.min(m[1].length + 2, 6);
       out.push('<h' + n + '>' + inl(esc(m[2])) + '</h' + n + '>');
@@ -233,7 +287,7 @@ function md(src) {
     }
     if (/^\s*([-*+]|\d+[.)])\s+/.test(l)) { const r = mdList(lines, i); out.push(r.html); i = r.i; continue; }
     const buf = [l]; i++;
-    while (i < lines.length && !/^\s*$/.test(lines[i]) && !/^\s*(```|#{1,6}\s|>|[-*+]\s|\d+[.)]\s|\|)/.test(lines[i])) { buf.push(lines[i]); i++; }
+    while (i < lines.length && !/^\s*$/.test(lines[i]) && !/^\s*(```|#{1,6}\s|>|[-*+]\s|\d+[.)]\s|\||\$\$|\\\[)/.test(lines[i])) { buf.push(lines[i]); i++; }
     out.push('<p>' + inl(esc(buf.join('\n'))).replace(/\n/g, '<br>') + '</p>');
   }
   return out.join('');
@@ -307,11 +361,11 @@ async function ask(s, text, box) {
   if (r.text && !r.interrupted) h.push({ role: 'assistant', content: r.text }); else h.pop();
 }
 
-const LANG = ' Odpovídej ve stejném jazyce, v jakém píše uživatel.';
+const LANG = ' Odpovídej ve stejném jazyce, v jakém píše uživatel. Matematické vzorce piš v LaTeXu ($...$ v textu, $$...$$ samostatně na vlastních řádcích).';
 const PLAN_SYS = 'Jsi plánovač. Rozlož úkol uživatele na jasný, stručný plán v číslovaných krocích, uveď klíčové požadavky, možná rizika a co je potřeba ověřit. Odpověď na samotný úkol NEPIŠ.';
 const EXEC_SYS = 'Jsi pečlivý vykonavatel. Vytvoř kvalitní, věcnou a úplnou odpověď pro uživatele. Pokud dostaneš plán nebo připomínky, řiď se jimi, ale do výstupu je nekopíruj. Vypiš jen výslednou odpověď.';
 const CRIT_SYS = 'Jsi přísný, ale věcný kritik. Posuď odpověď vůči zadání: faktické chyby, chybějící části, logické mezery, nepřesnosti. Nevymýšlej problémy. Pokud je odpověď v pořádku, napiš na první řádek přesně "VERDIKT: OK" a stručně proč. Jinak napiš na první řádek "VERDIKT: OPRAVIT" a pod něj odrážkami konkrétní problémy a jak je opravit.';
-const REVIEW_SYS = 'Jsi druhý nezávislý odborník. Dostaneš zadání a odpověď jiného modelu. Nejdřív pod nadpisem "### Hodnocení" stručně (max. 5 odrážek) napiš, co je správně a co je chybné nebo chybí. Pak pod nadpisem "### ODPOVĚĎ" napiš finální, opravenou a vylepšenou odpověď pro uživatele, srozumitelnou sama o sobě a bez odkazů na "první model".';
+const REVIEW_SYS = 'Jsi druhý nezávislý odborník. Dostaneš zadání a odpověď jiného modelu. Nejdřív pod nadpisem "### Hodnocení" stručně (max. 5 odrážek) napiš, co je správně a co je chybné nebo chybí. Pak pod nadpisem "### ODPOVĚĎ" napiš finální, opravenou a vylepšenou odpověď pro uživatele, srozumitelnou sama o sobě a bez odkazů na "první model". Zachovej formátování a vzorce z původní odpovědi, neodstraňuj užitečné příklady a nevymýšlej názvy metod ani pojmy, kterými si nejsi jistý.';
 const JUDGE_SYS = 'Jsi rozhodce. Dostaneš zadání a dva návrhy odpovědi. Vytvoř nejlepší finální odpověď: vezmi správné a užitečné části z obou, oprav chyby a vyřeš rozpory. Pokud nejde rozhodnout, výslovně uveď, co je nejisté. Vypiš jen finální odpověď.';
 function mkStep(host, title) {
   const d = document.createElement('details'); d.className = 'step'; d.open = true;

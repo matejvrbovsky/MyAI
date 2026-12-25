@@ -157,6 +157,15 @@ http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end(fs.readFileSync(path.join(__dirname, 'index.html')));
     }
+    if (req.method === 'GET' && url.pathname.startsWith('/katex/')) {
+      const base = path.join(__dirname, 'node_modules', 'katex', 'dist');
+      let rel = ''; try { rel = decodeURIComponent(url.pathname.slice(7)); } catch {}
+      const f = path.normalize(path.join(base, rel));
+      if (!rel || !f.startsWith(base + path.sep) || !fs.existsSync(f) || !fs.statSync(f).isFile()) { res.writeHead(404); return res.end('not found'); }
+      const types = { '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf' };
+      res.writeHead(200, { 'Content-Type': types[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'public, max-age=86400' });
+      return fs.createReadStream(f).pipe(res);
+    }
     if (url.pathname === '/api/providers') {
       const k = keysOf();
       return json(res, 200, Object.entries(PROVIDERS).map(([id, p]) => ({ id, name: p.name, hasKey: !!k[id] })));
