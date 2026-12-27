@@ -1,5 +1,10 @@
 {
   "dependencies": {
-    "katex": "^0.19.1"
+    "docx": "^9.21.0",
+    "fflate": "^0.8.4",
+    "katex": "^0.19.4",
+    "mammoth": "^1.13.1",
+    "pdf-parse": "^1.1.1",
+    "xlsx": "^0.18.5"
   }
 }
