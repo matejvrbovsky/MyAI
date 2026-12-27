@@ -58,6 +58,15 @@ button.ghost{background:var(--card);color:var(--fg);border:1px solid var(--bd)}
 .step summary{cursor:pointer;margin-bottom:0}
 .step[open] summary{margin-bottom:6px}
 .ans.final{border-color:var(--ac)}
+.tools{font-size:12px;color:var(--mut);margin:2px 0 8px;display:flex;flex-direction:column;gap:3px;word-break:break-all}
+.tool{background:#12151c;border-radius:6px;padding:3px 6px}
+.tlink{color:var(--ac)}
+.frow{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--bd)}
+.frow .fname{flex:1;min-width:0;word-break:break-all;color:var(--fg);text-decoration:none}
+.frow a.fname{color:var(--ac)}
+.fsize{font-size:12px;color:var(--mut)}
+.chk{display:flex;align-items:center;gap:6px;font-size:14px}
+#att{padding:8px 10px}
 </style></head><body>
 <header><h1>MultiAI</h1>
 <button class="ghost" onclick="tog('#keys')">Klíče</button>
@@ -65,8 +74,9 @@ button.ghost{background:var(--card);color:var(--fg);border:1px solid var(--bd)}
 <button class="ghost" onclick="reset()">Nový</button></header>
 <div id="keys" class="panel"></div>
 <div id="pick" class="panel on"></div>
+<div id="files" class="panel"></div>
 <div id="log"></div>
-<div id="bar"><textarea id="inp" placeholder="Napiš zprávu…"></textarea><button onclick="send()">Odeslat</button></div>
+<div id="bar"><button id="att" class="ghost" onclick="toggleFiles()" title="Soubory a nástroje">📎</button><textarea id="inp" placeholder="Napiš zprávu…"></textarea><button onclick="send()">Odeslat</button></div>
 <script>
 const $ = s => document.querySelector(s);
 const state = { providers: [], hist: { A: [], B: [] }, dialog: [] };
@@ -75,7 +85,7 @@ try { Object.assign(orch, JSON.parse(localStorage.getItem('orch') || '{}')); } c
 let sel = {};
 try { sel = JSON.parse(localStorage.getItem('sel') || '{}') || {}; } catch {}
 const tog = s => $(s).classList.toggle('on');
-const JH = { 'Content-Type': 'application/json' };
+const JH = { 'Content-Type': 'application/json', 'X-MultiAI': '1' };
 async function api(p, o) {
   const r = await fetch(p, o);
   const j = await r.json().catch(() => ({}));
@@ -305,14 +315,15 @@ function addNote(box, msg, retry) {
   if (retry) { const b = document.createElement('button'); b.className = 'ghost'; b.textContent = '↻ Zkusit znovu'; b.onclick = retry; n.append(b); }
   box.d.append(n); box.note = n;
 }
-async function runModel(s, messages, box, retry) {
+async function runModel(s, messages, box, retry, tools) {
   const { provider, mode, model } = sel[s] || {};
   if (box.note) { box.note.remove(); box.note = null; }
   if (!provider || (mode === 'manual' && !model)) { plain(box, 'Vyber poskytovatele (a model, pokud je ručně).'); return { text: '', interrupted: true }; }
   let acc = '', finish = '', done = false, errMsg = '', raw = '', failed = '';
   box.acc = '';
+  if (box.tl) box.tl.innerHTML = '';
   try {
-    const r = await fetch('/api/chat', { method: 'POST', headers: JH, body: JSON.stringify({ provider, mode, model, messages }) });
+    const r = await fetch(tools ? '/api/agent' : '/api/chat', { method: 'POST', headers: JH, body: JSON.stringify({ provider, mode, model, messages }) });
     if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || r.status); }
     const u = r.headers.get('x-used');
     if (u) {
@@ -323,11 +334,13 @@ async function runModel(s, messages, box, retry) {
     }
     const eat = l0 => {
       const l = l0.replace(/\r$/, '');
-      if (!l.startsWith('data:')) { if (l.trim() && raw.length < 600) raw += l + '\n'; return; }
+      if (!l.startsWith('data:')) { if (l.trim() && !l.startsWith(':') && raw.length < 600) raw += l + '\n'; return; }
       const d = l.slice(5).trim(); if (!d) return;
       if (d === '[DONE]') { done = true; return; }
       let j; try { j = JSON.parse(d); } catch { return; }
       if (j.error) { errMsg = j.error.message || JSON.stringify(j.error).slice(0, 300); return; }
+      if (j.used) { box.h.textContent = (box.label || s) + ' · ' + j.used.provider + ' / ' + j.used.model + (j.used.skipped.length ? '\n↷ přeskočeno: ' + j.used.skipped.map(k => k.model + ' (' + k.why + ')').join(', ') : ''); return; }
+      if (j.tool) { addTool(box, j.tool); return; }
       const ch = j.choices && j.choices[0], dl = (ch && ch.delta) || {};
       if (dl.content) { acc += dl.content; box.acc = acc; paint(box); }
       else if (!acc && (dl.reasoning_content || dl.reasoning)) plain(box, '💭 přemýšlí…');
@@ -353,11 +366,81 @@ async function runModel(s, messages, box, retry) {
   else if (note) addNote(box, note, interrupted ? retry : null);
   return { text: acc, interrupted };
 }
+let toolsOn = localStorage.getItem('tools') === '1';
+let fdir = '', fmsg = '';
+const dl = p => '/api/file?path=' + encodeURIComponent(p);
+const fmtSize = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+function updAtt() { const b = $('#att'); b.textContent = toolsOn ? '📎✓' : '📎'; b.style.borderColor = toolsOn ? 'var(--ac)' : ''; }
+function toggleFiles() { tog('#files'); if ($('#files').classList.contains('on')) loadFiles(); }
+async function uploadFiles(files) {
+  for (const f of files) {
+    fmsg = 'Nahrávám ' + f.name + '…'; const st = $('#fstat'); if (st) st.textContent = fmsg;
+    try {
+      const r = await fetch('/api/upload?dir=' + encodeURIComponent(fdir) + '&name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'X-MultiAI': '1' }, body: f });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || r.status);
+    } catch (e) { fmsg = '⚠ ' + f.name + ': ' + e.message; await loadFiles(); return; }
+  }
+  fmsg = '✓ Nahráno'; await loadFiles();
+}
+async function loadFiles() {
+  const el = $('#files'); el.innerHTML = '';
+  const top = document.createElement('div'); top.className = 'row';
+  const lab = document.createElement('label'); lab.className = 'chk';
+  const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = toolsOn; cb.style.flex = 'none';
+  cb.onchange = () => { toolsOn = cb.checked; localStorage.setItem('tools', toolsOn ? '1' : '0'); updAtt(); };
+  lab.append(cb, document.createTextNode(' AI smí pracovat se soubory (nástroje)'));
+  top.append(lab); el.append(top);
+  let j;
+  try { j = await api('/api/files?path=' + encodeURIComponent(fdir)); }
+  catch (e) { const m = document.createElement('div'); m.className = 'rk'; m.textContent = '⚠ ' + e.message; el.append(m); return; }
+  const crumb = document.createElement('div'); crumb.className = 'rk'; crumb.textContent = '📁 /' + fdir;
+  el.append(crumb);
+  const bar = document.createElement('div'); bar.className = 'row';
+  const mkb = (t, fn) => { const b = document.createElement('button'); b.className = 'ghost'; b.textContent = t; b.onclick = fn; bar.append(b); return b; };
+  if (fdir) mkb('↑ Nahoru', () => { fdir = fdir.split('/').slice(0, -1).join('/'); loadFiles(); });
+  const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true; inp.style.display = 'none';
+  inp.onchange = () => uploadFiles([...inp.files]);
+  mkb('⬆ Nahrát', () => inp.click());
+  mkb('＋ Složka', async () => {
+    const n = prompt('Název nové složky:'); if (!n) return;
+    try { await api('/api/files/mkdir', { method: 'POST', headers: JH, body: JSON.stringify({ path: (fdir ? fdir + '/' : '') + n }) }); } catch (e) { fmsg = '⚠ ' + e.message; }
+    loadFiles();
+  });
+  mkb('↻', () => loadFiles());
+  bar.append(inp); el.append(bar);
+  const st = document.createElement('div'); st.id = 'fstat'; st.className = 'rk'; st.textContent = fmsg; el.append(st);
+  if (!j.entries.length) { const m = document.createElement('div'); m.className = 'rk'; m.textContent = '(prázdná složka)'; el.append(m); }
+  for (const e of j.entries) {
+    const full = (fdir ? fdir + '/' : '') + e.name;
+    const row = document.createElement('div'); row.className = 'frow';
+    let nm;
+    if (e.dir) { nm = document.createElement('span'); nm.className = 'fname'; nm.textContent = '📁 ' + e.name; nm.style.cursor = 'pointer'; nm.onclick = () => { fdir = full; loadFiles(); }; }
+    else { nm = document.createElement('a'); nm.className = 'fname'; nm.href = dl(full); nm.setAttribute('download', e.name); nm.textContent = '📄 ' + e.name; }
+    const sz = document.createElement('span'); sz.className = 'fsize'; sz.textContent = e.dir ? '' : fmtSize(e.size);
+    const del = document.createElement('button'); del.className = 'ghost'; del.textContent = '🗑';
+    del.onclick = async () => {
+      if (!confirm('Přesunout do koše: ' + e.name + '?')) return;
+      try { await api('/api/files/delete', { method: 'POST', headers: JH, body: JSON.stringify({ path: full }) }); fmsg = '✓ Přesunuto do koše'; } catch (er) { fmsg = '⚠ ' + er.message; }
+      loadFiles();
+    };
+    row.append(nm, sz, del); el.append(row);
+  }
+}
+function addTool(box, t) {
+  if (!box.tl) { box.tl = document.createElement('div'); box.tl.className = 'tools'; box.o.before(box.tl); }
+  const d = document.createElement('div'); d.className = 'tool';
+  const a = JSON.stringify(t.args || {});
+  d.textContent = '🔧 ' + t.name + '(' + (a.length > 90 ? a.slice(0, 90) + '…' : a) + ') → ' + String(t.result || '').slice(0, 140).replace(/\n/g, ' ');
+  box.tl.append(d);
+  (t.created || []).forEach(p => { const l = document.createElement('a'); l.className = 'tlink'; l.href = dl(p); l.setAttribute('download', ''); l.textContent = '⬇ ' + p; box.tl.append(l); });
+  if (t.created && t.created.length && $('#files').classList.contains('on')) loadFiles();
+}
 async function ask(s, text, box) {
   const h = state.hist[s];
   h.push({ role: 'user', content: text });
   const retry = () => { box.acc = ''; plain(box, '…'); ask(s, text, box); };
-  const r = await runModel(s, h, box, retry);
+  const r = await runModel(s, h, box, retry, toolsOn);
   if (r.text && !r.interrupted) h.push({ role: 'assistant', content: r.text }); else h.pop();
 }
 
@@ -381,13 +464,13 @@ function extractAnswer(t) {
 async function runOrch(kind, text, host) {
   host.innerHTML = '';
   const rerun = () => runOrch(kind, text, host);
-  const call = async (slot, title, sys, userMsg, hist) => {
+  const call = async (slot, title, sys, userMsg, hist, doer) => {
     const box = mkStep(host, title);
     const msgs = [];
     if (sys) msgs.push({ role: 'system', content: sys + LANG });
     if (hist) msgs.push(...state.dialog);
     msgs.push({ role: 'user', content: userMsg });
-    const r = await runModel(slot, msgs, box, rerun);
+    const r = await runModel(slot, msgs, box, rerun, doer && toolsOn);
     if (r.interrupted || !r.text) throw new Error('krok selhal');
     box.d.open = false;
     return r.text;
@@ -396,21 +479,21 @@ async function runOrch(kind, text, host) {
   try {
     if (kind === 'pipe') {
       const plan = await call(orch.planner, '① Plánovač (' + orch.planner + ')', PLAN_SYS, text, true);
-      let ans = await call(orch.executor, '② Vykonavatel (' + orch.executor + ')', EXEC_SYS, 'Úkol uživatele:\n' + text + '\n\nPlán:\n' + plan + '\n\nNapiš finální odpověď pro uživatele.', true);
+      let ans = await call(orch.executor, '② Vykonavatel (' + orch.executor + ')', EXEC_SYS, 'Úkol uživatele:\n' + text + '\n\nPlán:\n' + plan + '\n\nNapiš finální odpověď pro uživatele.', true, true);
       for (let k = 1; k <= orch.rounds; k++) {
         const crit = await call(orch.critic, '③ Kritik (' + orch.critic + ')' + (orch.rounds > 1 ? ', kolo ' + k : ''), CRIT_SYS, 'Zadání:\n' + text + '\n\nOdpověď k posouzení:\n' + ans, false);
         if (/VERDIKT:\s*OK/i.test(crit.slice(0, 160))) break;
-        ans = await call(orch.executor, '④ Oprava (' + orch.executor + ')', EXEC_SYS, 'Úkol uživatele:\n' + text + '\n\nTvoje předchozí odpověď:\n' + ans + '\n\nPřipomínky kritika:\n' + crit + '\n\nVypiš opravenou finální odpověď.', true);
+        ans = await call(orch.executor, '④ Oprava (' + orch.executor + ')', EXEC_SYS, 'Úkol uživatele:\n' + text + '\n\nTvoje předchozí odpověď:\n' + ans + '\n\nPřipomínky kritika:\n' + crit + '\n\nVypiš opravenou finální odpověď.', true, true);
       }
       out = ans;
     } else if (kind === 'second') {
-      const a1 = await call(orch.first, '① Odpověď (' + orch.first + ')', null, text, true);
+      const a1 = await call(orch.first, '① Odpověď (' + orch.first + ')', null, text, true, true);
       const rv = await call(orch.reviewer, '② Kontrola a vylepšení (' + orch.reviewer + ')', REVIEW_SYS, 'Zadání:\n' + text + '\n\nOdpověď prvního modelu:\n' + a1, false);
       out = extractAnswer(rv);
     } else {
       const res = await Promise.allSettled([
-        call('A', '① Návrh A', null, text, true),
-        call('B', '① Návrh B', null, text, true),
+        call('A', '① Návrh A', null, text, true, true),
+        call('B', '① Návrh B', null, text, true, true),
       ]);
       if (res.some(x => x.status === 'rejected')) throw new Error('krok selhal');
       out = await call(orch.judge, '② Rozhodce (' + orch.judge + ')', JUDGE_SYS, 'Zadání:\n' + text + '\n\nNávrh A:\n' + res[0].value + '\n\nNávrh B:\n' + res[1].value, false);
@@ -467,5 +550,6 @@ async function send() {
 }
 function reset() { state.hist = { A: [], B: [] }; state.dialog = []; $('#log').innerHTML = ''; }
 
+updAtt();
 init();
 </script></body></html>

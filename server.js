@@ -14,6 +14,10 @@ const saveCfg = c => { fs.mkdirSync(CFG_DIR, { recursive: true }); fs.writeFileS
 const keysOf = () => loadCfg().keys || {};
 const readBody = req => new Promise(r => { let d = ''; req.on('data', c => d += c); req.on('end', () => { try { r(JSON.parse(d || '{}')); } catch { r({}); } }); });
 const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+const PORT = parseInt(process.env.PORT, 10) || 8787;
+const ORIGIN_RE = new RegExp('^http://(localhost|127\\.0\\.0\\.1):' + PORT + '$');
+let T = null;
+try { T = require('./tools'); } catch (e) { console.log('Nástroje pro soubory nejsou k dispozici:', e.message); }
 
 const BAD = /(embed|rerank|tts|whisper|speech|audio|live|transcri|guard|safety|moderat|image|imagen|veo|video|flux|diffusion|retriev|ocr|parse|clip|translate|aqa|robot|computer-use|lyria|reward|bge|parakeet|canary|riva|trellis|sdxl|cosmos|nvclip|paligemma|deep-?research|banana|genie|antigravity|learnlm)/i;
 
@@ -96,8 +100,8 @@ async function rankModels(list, mode) {
 }
 
 const ST = path.join(CFG_DIR, 'state.json');
-let st = { cool: {}, ok: {} };
-try { st = { cool: {}, ok: {}, ...JSON.parse(fs.readFileSync(ST, 'utf8')) }; } catch {}
+let st = { cool: {}, ok: {}, noTools: {} };
+try { st = { cool: {}, ok: {}, noTools: {}, ...JSON.parse(fs.readFileSync(ST, 'utf8')) }; } catch {}
 const cool = st.cool, everOk = st.ok;
 const saveSt = () => { try { fs.mkdirSync(CFG_DIR, { recursive: true }); fs.writeFileSync(ST, JSON.stringify(st)); } catch {} };
 const coolKey = c => c.provider + '|' + c.model;
@@ -150,8 +154,42 @@ async function tryOne(c, messages, clientSignal) {
   }
 }
 
+
+const AGENT_SYS = 'Máš přístup k pracovní složce uživatele přes nástroje (soubory, zip, tabulky, dokumenty, PDF). Cesty jsou relativní ke kořeni složky. Postup: když potřebuješ vědět, co v ní je, zavolej list_files; obsah čti přes read_file (zvládne i PDF, DOCX, PPTX, XLSX); nové soubory vytvářej přes write_file, create_xlsx, create_docx a zip_files. Soubory nepřepisuj, pokud o to uživatel výslovně nepožádal (nástroje při kolizi názvu soubor samy uloží pod novým názvem). Smazání jde do koše. Když nástroj vrátí chybu, oprav argumenty a zkus to znovu. Až budeš hotový, stručně napiš, co jsi udělal, a uveď názvy vytvořených souborů. Odpovídej ve stejném jazyce, v jakém píše uživatel.';
+const MAX_ROUNDS = 10;
+function shorten(v) {
+  if (typeof v === 'string') return v.length > 80 ? v.slice(0, 80) + '…' : v;
+  if (Array.isArray(v)) return v.slice(0, 8).map(shorten);
+  if (v && typeof v === 'object') { const o = {}; for (const k of Object.keys(v).slice(0, 10)) o[k] = shorten(v[k]); return o; }
+  return v;
+}
+async function chatOnce(c, msgs, tools, signal) {
+  const p = PROVIDERS[c.provider], key = keysOf()[c.provider];
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), 120000);
+  const onAbort = () => ac.abort();
+  signal.addEventListener('abort', onAbort);
+  try {
+    const body = { model: c.model, messages: msgs, stream: false };
+    if (tools) { body.tools = tools; body.tool_choice = 'auto'; }
+    const r = await fetch(p.base + '/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key }, body: JSON.stringify(body), signal: ac.signal });
+    const txt = await r.text();
+    if (!r.ok) return { ok: false, status: r.status, text: txt.slice(0, 1500), retry: r.headers.get('retry-after') };
+    let j; try { j = JSON.parse(txt); } catch { return { ok: false, status: 0, text: 'neplatná odpověď (není JSON)' }; }
+    const msg = j.choices && j.choices[0] && j.choices[0].message;
+    if (!msg) return { ok: false, status: 0, text: 'prázdná odpověď: ' + txt.slice(0, 200) };
+    return { ok: true, msg };
+  } catch (e) { return { ok: false, status: 0, text: String(e.message || e) }; }
+  finally { clearTimeout(t); signal.removeEventListener('abort', onAbort); }
+}
+
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
+  // ochrana: jen localhost, žádné cizí weby (CSRF / DNS rebinding)
+  const hostH = (req.headers.host || '').toLowerCase();
+  if (hostH !== 'localhost:' + PORT && hostH !== '127.0.0.1:' + PORT) { res.writeHead(403); return res.end('forbidden'); }
+  if (req.headers.origin && !ORIGIN_RE.test(req.headers.origin)) { res.writeHead(403); return res.end('forbidden'); }
+  if (req.method === 'POST' && req.headers['x-multiai'] !== '1') { res.writeHead(403); return res.end('forbidden'); }
   try {
     if (req.method === 'GET' && url.pathname === '/') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -165,6 +203,88 @@ http.createServer(async (req, res) => {
       const types = { '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf' };
       res.writeHead(200, { 'Content-Type': types[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'public, max-age=86400' });
       return fs.createReadStream(f).pipe(res);
+    }
+    if (url.pathname === '/api/tools') return json(res, 200, { available: !!T, root: T ? T.ROOT : '' });
+    if (url.pathname === '/api/files' || url.pathname === '/api/file' || url.pathname === '/api/upload' || url.pathname.startsWith('/api/files/')) {
+      if (!T) return json(res, 501, { error: 'Nástroje pro soubory nejsou k dispozici (chybí tools.js nebo balíčky)' });
+      if (url.pathname === '/api/files' && req.method === 'GET') {
+        const dir = url.searchParams.get('path') || '';
+        return json(res, 200, { path: dir, entries: T.listDir(dir) });
+      }
+      if (url.pathname === '/api/file' && req.method === 'GET') {
+        const fi = T.fileInfo(url.searchParams.get('path') || '');
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': fi.size, 'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(fi.name), 'X-Content-Type-Options': 'nosniff' });
+        return fs.createReadStream(fi.abs).pipe(res);
+      }
+      if (url.pathname === '/api/upload' && req.method === 'POST') {
+        try { const pth = await T.saveUpload(url.searchParams.get('dir') || '', url.searchParams.get('name') || 'soubor', req, 50 * 1024 * 1024); return json(res, 200, { path: pth }); }
+        catch (e) { return json(res, String(e.message).includes('velký') ? 413 : 400, { error: e.message }); }
+      }
+      if (url.pathname === '/api/files/delete' && req.method === 'POST') { const b = await readBody(req); return json(res, 200, { trash: T.softDelete(b.path) }); }
+      if (url.pathname === '/api/files/mkdir' && req.method === 'POST') { const b = await readBody(req); return json(res, 200, { path: T.mkdirApi(b.path) }); }
+    }
+    if (url.pathname === '/api/agent' && req.method === 'POST') {
+      if (!T) return json(res, 501, { error: 'Nástroje pro soubory nejsou k dispozici (chybí tools.js nebo balíčky)' });
+      const body = await readBody(req);
+      const { provider, model } = body;
+      const mode = body.mode === 'manual' ? 'manual' : (body.mode === 'fast' ? 'fast' : 'smart');
+      if (!PROVIDERS[provider] || !keysOf()[provider]) return json(res, 400, { error: 'chybí klíč pro ' + provider });
+      if (!Array.isArray(body.messages)) return json(res, 400, { error: 'chybí messages' });
+      const cac = new AbortController();
+      res.on('close', () => cac.abort());
+      let cands = mode === 'manual' ? [{ provider, model }] : await candidates(provider, mode);
+      if (mode !== 'manual') { const lim = Date.now() - 7 * 86400000; cands = cands.filter(c => !(st.noTools[coolKey(c)] > lim)); }
+      if (!cands.length) return json(res, 400, { error: 'nenašel jsem model, který podporuje nástroje' });
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+      const send = o => { if (!res.writableEnded) res.write('data: ' + JSON.stringify(o) + '\n\n'); };
+      const ping = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 15000);
+      res.on('close', () => clearInterval(ping));
+      const msgs = body.messages.map(m => ({ ...m }));
+      if (msgs[0] && msgs[0].role === 'system') msgs[0].content = msgs[0].content + '\n\n' + AGENT_SYS; else msgs.unshift({ role: 'system', content: AGENT_SYS });
+      const skipped = []; let rounds = 0, finalText = null, used = '', lastC = null;
+      try {
+        outer: for (const c of cands.slice(0, 12)) {
+          while (rounds < MAX_ROUNDS) {
+            if (cac.signal.aborted) break outer;
+            const r = await chatOnce(c, msgs, T.TOOL_DEFS, cac.signal);
+            if (!r.ok) {
+              if (cac.signal.aborted) break outer;
+              penalize(c, r);
+              if ([400, 404, 422].includes(r.status) && /tool|function/i.test(r.text)) { st.noTools[coolKey(c)] = Date.now(); saveSt(); }
+              skipped.push({ provider: c.provider, model: c.model, why: r.status || 'síť' });
+              continue outer;
+            }
+            const ck = coolKey(c); lastC = c;
+            if (!everOk[ck] || cool[ck]) { everOk[ck] = Date.now(); delete cool[ck]; saveSt(); }
+            if (used !== ck) { used = ck; send({ used: { provider: c.provider, model: c.model, skipped } }); }
+            const m = r.msg, calls = Array.isArray(m.tool_calls) ? m.tool_calls : [];
+            if (!calls.length) { finalText = String(m.content || ''); break outer; }
+            rounds++;
+            calls.forEach((tc, i) => { if (!tc.id) tc.id = 'call_' + rounds + '_' + i; });
+            msgs.push({ role: 'assistant', content: m.content || null, tool_calls: calls });
+            for (const tc of calls) {
+              const name = tc.function && tc.function.name;
+              let args = {}, bad = '';
+              try { args = JSON.parse((tc.function && tc.function.arguments) || '{}'); } catch { bad = 'neplatný JSON v argumentech'; }
+              const out = bad ? { text: 'Chyba: ' + bad, created: [] } : await T.run(name, args);
+              send({ tool: { name, args: shorten(args), result: out.text.slice(0, 400), created: out.created } });
+              msgs.push({ role: 'tool', tool_call_id: tc.id, name, content: out.text });
+            }
+          }
+          if (rounds >= MAX_ROUNDS) break;
+        }
+        if (finalText === null && rounds >= MAX_ROUNDS && lastC && !cac.signal.aborted) {
+          msgs.push({ role: 'user', content: 'Dosáhl jsi limitu kroků. Stručně shrň, co se podařilo a co ne.' });
+          const r = await chatOnce(lastC, msgs, null, cac.signal);
+          if (r.ok) finalText = String(r.msg.content || '');
+        }
+      } catch (e) { send({ error: { message: String(e.message || e) } }); }
+      clearInterval(ping);
+      if (finalText !== null && finalText.trim()) { send({ choices: [{ delta: { content: finalText } }] }); send({ choices: [{ delta: {}, finish_reason: 'stop' }] }); if (!res.writableEnded) res.write('data: [DONE]\n\n'); }
+      else if (finalText !== null) send({ error: { message: 'model nevrátil žádný text' } });
+      else if (!cac.signal.aborted) send({ error: { message: rounds >= MAX_ROUNDS ? 'dosažen limit kroků (' + MAX_ROUNDS + ')' : 'Selhaly všechny zkoušené modely: ' + skipped.map(x => x.provider + '/' + x.model + ' (' + x.why + ')').join('; ') } });
+      res.end();
+      return;
     }
     if (url.pathname === '/api/providers') {
       const k = keysOf();
@@ -227,4 +347,4 @@ http.createServer(async (req, res) => {
   } catch (e) {
     if (!res.headersSent) json(res, 500, { error: String(e.message || e) }); else res.end();
   }
-}).listen(8787, '127.0.0.1', () => console.log('Server běží: http://localhost:8787'));
+}).listen(PORT, '127.0.0.1', () => console.log('Server běží: http://localhost:' + PORT + (T ? '  (soubory: ' + T.ROOT + ')' : '  (bez nástrojů pro soubory)')));
