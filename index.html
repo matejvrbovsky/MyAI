@@ -309,17 +309,17 @@ function paint(box) {
   box._p = 1;
   requestAnimationFrame(() => { box._p = 0; box.o.className = 'out'; box.o.innerHTML = md(box.acc); });
 }
-function addNote(box, msg, retry) {
+function addNote(box, msg, retry, label) {
   const n = document.createElement('div'); n.className = 'note';
   if (msg) { const t = document.createElement('span'); t.textContent = '⚠ ' + msg; n.append(t); }
-  if (retry) { const b = document.createElement('button'); b.className = 'ghost'; b.textContent = '↻ Zkusit znovu'; b.onclick = retry; n.append(b); }
+  if (retry) { const b = document.createElement('button'); b.className = 'ghost'; b.textContent = label || '↻ Zkusit znovu'; b.onclick = retry; n.append(b); }
   box.d.append(n); box.note = n;
 }
 async function runModel(s, messages, box, retry, tools) {
   const { provider, mode, model } = sel[s] || {};
   if (box.note) { box.note.remove(); box.note = null; }
   if (!provider || (mode === 'manual' && !model)) { plain(box, 'Vyber poskytovatele (a model, pokud je ručně).'); return { text: '', interrupted: true }; }
-  let acc = '', finish = '', done = false, errMsg = '', raw = '', failed = '';
+  let acc = '', finish = '', done = false, errMsg = '', raw = '', failed = '', limitHit = 0;
   box.acc = '';
   if (box.tl) box.tl.innerHTML = '';
   try {
@@ -341,6 +341,7 @@ async function runModel(s, messages, box, retry, tools) {
       if (j.error) { errMsg = j.error.message || JSON.stringify(j.error).slice(0, 300); return; }
       if (j.used) { box.h.textContent = (box.label || s) + ' · ' + j.used.provider + ' / ' + j.used.model + (j.used.skipped.length ? '\n↷ přeskočeno: ' + j.used.skipped.map(k => k.model + ' (' + k.why + ')').join(', ') : ''); return; }
       if (j.tool) { addTool(box, j.tool); return; }
+      if (j.limit) { limitHit = j.limit; return; }
       const ch = j.choices && j.choices[0], dl = (ch && ch.delta) || {};
       if (dl.content) { acc += dl.content; box.acc = acc; paint(box); }
       else if (!acc && (dl.reasoning_content || dl.reasoning)) plain(box, '💭 přemýšlí…');
@@ -364,6 +365,7 @@ async function runModel(s, messages, box, retry, tools) {
   if (!acc && !note) note = 'prázdná odpověď';
   if (!acc) { plain(box, '⚠ ' + note); addNote(box, '', retry); }
   else if (note) addNote(box, note, interrupted ? retry : null);
+  else if (limitHit) addNote(box, 'dosažen limit kroků (' + limitHit + ') – toto je jen souhrn, úkol nemusí být hotový', () => { $('#inp').value = 'Pokračuj tam, kde jsi skončil, a dokonči zbývající část úkolu.'; send(); }, '▶ Pokračovat');
   return { text: acc, interrupted };
 }
 let toolsOn = localStorage.getItem('tools') === '1';

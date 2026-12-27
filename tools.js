@@ -129,6 +129,14 @@ async function extract(abs) {
   return { text: buf.toString('utf8') };
 }
 async function t_read_file(a) {
+  if (Array.isArray(a.paths) && a.paths.length) {
+    const per = Math.max(1500, Math.floor(30000 / a.paths.length)), parts = [];
+    for (const pth of a.paths.slice(0, 12)) {
+      try { parts.push(await t_read_file({ path: pth, max_chars: per })); } catch (e) { parts.push('# ' + pth + '\nChyba: ' + (e.message || e)); }
+    }
+    return parts.join('\n\n') + (a.paths.length > 12 ? '\n\n(zpracováno jen prvních 12 souborů)' : '');
+  }
+  if (!a.path) throw new Error('chybí path (nebo paths)');
   const abs = safe(a.path);
   if (!fs.existsSync(abs)) throw new Error('soubor neexistuje: ' + a.path);
   const st = fs.statSync(abs);
@@ -143,6 +151,40 @@ async function t_read_file(a) {
   let head = '# ' + rp + ' (' + (ex.meta ? ex.meta + ', ' : '') + text.length + ' znaků)';
   if (off + max < text.length) head += ' – zobrazeno ' + off + '–' + (off + part.length) + ', pro pokračování použij offset=' + (off + part.length);
   return head + '\n' + (part || '(prázdný obsah)');
+}
+
+// ---------- hledání v textu ----------
+const BINEXT = new Set(['.pdf', '.docx', '.xlsx', '.xlsm', '.xls', '.ods', '.pptx', '.zip', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.heic', '.tiff', '.jar', '.apk', '.so', '.class', '.ttf', '.woff', '.woff2', '.mp3', '.mp4', '.mov', '.7z', '.gz', '.tar']);
+function t_search_text(a) {
+  const q = String(a.query || '');
+  if (!q) throw new Error('chybí query');
+  const icase = a.ignore_case !== false;
+  let re = null;
+  if (a.regex) { try { re = new RegExp(q, icase ? 'i' : ''); } catch { throw new Error('neplatný regulární výraz'); } }
+  const needle = icase ? q.toLowerCase() : q;
+  const base = safe(a.path || '');
+  if (!fs.existsSync(base)) throw new Error('cesta neexistuje: ' + a.path);
+  const out = []; let files = 0, hits = 0;
+  const walk = abs => {
+    if (hits >= 200) return;
+    const ls = fs.lstatSync(abs);
+    if (ls.isSymbolicLink()) return;
+    if (ls.isDirectory()) {
+      for (const e of fs.readdirSync(abs)) { if (e === '.trash' || e === '.git' || e === 'node_modules') continue; walk(path.join(abs, e)); }
+      return;
+    }
+    if (ls.size > 2 * 1024 * 1024 || BINEXT.has(path.extname(abs).toLowerCase())) return;
+    const buf = fs.readFileSync(abs);
+    if (buf.subarray(0, 4096).includes(0)) return;
+    files++;
+    const lines = buf.toString('utf8').split('\n');
+    for (let i = 0; i < lines.length && hits < 200; i++) {
+      const L = lines[i].slice(0, 500);
+      if (re ? re.test(L) : (icase ? L.toLowerCase() : L).includes(needle)) { hits++; out.push(relp(abs) + ':' + (i + 1) + ': ' + L.trim().slice(0, 200)); }
+    }
+  };
+  walk(base);
+  return hits ? 'Nalezeno ' + hits + ' shod (prohledáno ' + files + ' textových souborů)' + (hits >= 200 ? ', výpis zkrácen na 200' : '') + ':\n' + out.join('\n') : 'Nic nenalezeno (prohledáno ' + files + ' textových souborů).';
 }
 
 // ---------- zápis a správa souborů ----------
@@ -318,7 +360,8 @@ const str = d => ({ type: 'string', description: d });
 const bool = d => ({ type: 'boolean', description: d });
 const TOOL_DEFS = [
   { type: 'function', function: { name: 'list_files', description: 'List files and folders in the user workspace. Paths are relative to the workspace root.', parameters: S({ path: str('Folder path, empty = root'), recursive: bool('List subfolders too') }) } },
-  { type: 'function', function: { name: 'read_file', description: 'Read a file as text. Supports text/code/csv/json, PDF, DOCX, PPTX, XLSX/XLS/ODS (all sheets) and lists ZIP contents. Long files are paged with offset.', parameters: S({ path: str('File path'), offset: { type: 'integer', description: 'Start character, default 0' }, max_chars: { type: 'integer', description: 'Max characters to return (500-40000), default 12000' } }, ['path']) } },
+  { type: 'function', function: { name: 'read_file', description: 'Read a file as text. Supports text/code/csv/json, PDF, DOCX, PPTX, XLSX/XLS/ODS (all sheets) and lists ZIP contents. Long files are paged with offset. To save steps, pass several files at once in paths.', parameters: S({ path: str('File path'), paths: { type: 'array', items: { type: 'string' }, description: 'Several file paths to read at once (instead of path)' }, offset: { type: 'integer', description: 'Start character, default 0' }, max_chars: { type: 'integer', description: 'Max characters to return (500-40000), default 12000' } }, []) } },
+  { type: 'function', function: { name: 'search_text', description: 'Search text/code files (recursively) for a string or regular expression. Returns file:line matches. Much cheaper than reading every file.', parameters: S({ query: str('Text or regex to find'), path: str('Folder or file to search, default whole workspace'), regex: bool('Treat query as a regular expression'), ignore_case: bool('Case-insensitive, default true') }, ['query']) } },
   { type: 'function', function: { name: 'write_file', description: 'Create a text file (txt, md, csv, json, html, code...). If the file exists it is saved under a new name unless overwrite is true.', parameters: S({ path: str('File path'), content: str('Full text content'), overwrite: bool('Replace existing file') }, ['path', 'content']) } },
   { type: 'function', function: { name: 'make_dir', description: 'Create a folder (including parents).', parameters: S({ path: str('Folder path') }, ['path']) } },
   { type: 'function', function: { name: 'move_file', description: 'Move or rename a file or folder.', parameters: S({ from: str('Source path'), to: str('Target path'), overwrite: bool('Replace existing target') }, ['from', 'to']) } },
@@ -328,7 +371,7 @@ const TOOL_DEFS = [
   { type: 'function', function: { name: 'create_xlsx', description: 'Create an Excel workbook. Each sheet has a name and rows (array of arrays). Strings starting with "=" become formulas, numeric strings become numbers.', parameters: S({ path: str('Output path, e.g. data.xlsx'), sheets: { type: 'array', description: 'Sheets', items: { type: 'object', properties: { name: { type: 'string' }, rows: { type: 'array', items: { type: 'array', items: { type: 'string' } } } } } }, overwrite: bool('Replace existing file') }, ['path', 'sheets']) } },
   { type: 'function', function: { name: 'create_docx', description: 'Create a Word document from simple Markdown: # headings (1-3), paragraphs, - bullets, **bold**, and | tables |.', parameters: S({ path: str('Output path, e.g. report.docx'), markdown: str('Document text in Markdown'), overwrite: bool('Replace existing file') }, ['path', 'markdown']) } },
 ];
-const IMPL = { list_files: t_list_files, read_file: t_read_file, write_file: t_write_file, make_dir: t_make_dir, move_file: t_move_file, delete_file: t_delete_file, zip_files: t_zip_files, unzip_file: t_unzip_file, create_xlsx: t_create_xlsx, create_docx: t_create_docx };
+const IMPL = { list_files: t_list_files, read_file: t_read_file, search_text: t_search_text, write_file: t_write_file, make_dir: t_make_dir, move_file: t_move_file, delete_file: t_delete_file, zip_files: t_zip_files, unzip_file: t_unzip_file, create_xlsx: t_create_xlsx, create_docx: t_create_docx };
 async function run(name, args) {
   const f = IMPL[name];
   if (!f) return { text: 'Chyba: neznámý nástroj ' + name, created: [] };

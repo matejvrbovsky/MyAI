@@ -155,13 +155,23 @@ async function tryOne(c, messages, clientSignal) {
 }
 
 
-const AGENT_SYS = 'Máš přístup k pracovní složce uživatele přes nástroje (soubory, zip, tabulky, dokumenty, PDF). Cesty jsou relativní ke kořeni složky. Postup: když potřebuješ vědět, co v ní je, zavolej list_files; obsah čti přes read_file (zvládne i PDF, DOCX, PPTX, XLSX); nové soubory vytvářej přes write_file, create_xlsx, create_docx a zip_files. Soubory nepřepisuj, pokud o to uživatel výslovně nepožádal (nástroje při kolizi názvu soubor samy uloží pod novým názvem). Smazání jde do koše. Když nástroj vrátí chybu, oprav argumenty a zkus to znovu. Až budeš hotový, stručně napiš, co jsi udělal, a uveď názvy vytvořených souborů. Odpovídej ve stejném jazyce, v jakém píše uživatel.';
-const MAX_ROUNDS = 10;
+const AGENT_SYS = 'Máš přístup k pracovní složce uživatele přes nástroje (soubory, zip, tabulky, dokumenty, PDF). Cesty jsou relativní ke kořeni složky. Postup: když potřebuješ vědět, co v ní je, zavolej list_files; obsah čti přes read_file (zvládne i PDF, DOCX, PPTX, XLSX); nové soubory vytvářej přes write_file, create_xlsx, create_docx a zip_files. Soubory nepřepisuj, pokud o to uživatel výslovně nepožádal (nástroje při kolizi názvu soubor samy uloží pod novým názvem). Smazání jde do koše. Když nástroj vrátí chybu, oprav argumenty a zkus to znovu. Šetři kroky: více souborů čti najednou (read_file s paths) a ve složkách hledej pomocí search_text. Tvrď jen to, co jsi skutečně ověřil přečtením souborů, nic si nevymýšlej. Pokud úkol nestihneš dokončit, napiš přesně, co jsi zjistil a co zbývá. Až budeš hotový, stručně napiš, co jsi udělal, a uveď názvy vytvořených souborů. Odpovídej ve stejném jazyce, v jakém píše uživatel.';
+const MAX_ROUNDS = 25;
 function shorten(v) {
   if (typeof v === 'string') return v.length > 80 ? v.slice(0, 80) + '…' : v;
   if (Array.isArray(v)) return v.slice(0, 8).map(shorten);
   if (v && typeof v === 'object') { const o = {}; for (const k of Object.keys(v).slice(0, 10)) o[k] = shorten(v[k]); return o; }
   return v;
+}
+function compact(msgs) {
+  const LIMIT = 48000;
+  const size = () => msgs.reduce((n, m) => n + (typeof m.content === 'string' ? m.content.length : 0), 0);
+  if (size() <= LIMIT) return;
+  const idx = []; msgs.forEach((m, i) => { if (m.role === 'tool') idx.push(i); });
+  for (const i of idx.slice(0, -1)) {
+    if (msgs[i].content.length > 400) msgs[i].content = msgs[i].content.slice(0, 300) + '\n…[starší výsledek zkrácen, aby se vešel do kontextu; přečti znovu, pokud ho potřebuješ]';
+    if (size() <= LIMIT) return;
+  }
 }
 async function chatOnce(c, msgs, tools, signal) {
   const p = PROVIDERS[c.provider], key = keysOf()[c.provider];
@@ -246,6 +256,7 @@ http.createServer(async (req, res) => {
         outer: for (const c of cands.slice(0, 12)) {
           while (rounds < MAX_ROUNDS) {
             if (cac.signal.aborted) break outer;
+            compact(msgs);
             const r = await chatOnce(c, msgs, T.TOOL_DEFS, cac.signal);
             if (!r.ok) {
               if (cac.signal.aborted) break outer;
@@ -274,9 +285,10 @@ http.createServer(async (req, res) => {
           if (rounds >= MAX_ROUNDS) break;
         }
         if (finalText === null && rounds >= MAX_ROUNDS && lastC && !cac.signal.aborted) {
-          msgs.push({ role: 'user', content: 'Dosáhl jsi limitu kroků. Stručně shrň, co se podařilo a co ne.' });
+          msgs.push({ role: 'user', content: 'Dosáhl jsi limitu kroků. Napiš česky a věcně: 1) konkrétní zjištění (jen to, co jsi skutečně přečetl nástroji, s názvy souborů), 2) co zbývá prověřit. Nic si nevymýšlej.' });
+          compact(msgs);
           const r = await chatOnce(lastC, msgs, null, cac.signal);
-          if (r.ok) finalText = String(r.msg.content || '');
+          if (r.ok) { finalText = String(r.msg.content || ''); send({ limit: MAX_ROUNDS }); }
         }
       } catch (e) { send({ error: { message: String(e.message || e) } }); }
       clearInterval(ping);
