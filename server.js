@@ -12,12 +12,84 @@ const PROVIDERS = {
 const loadCfg = () => { try { return JSON.parse(fs.readFileSync(CFG, 'utf8')); } catch { return { keys: {} }; } };
 const saveCfg = c => { fs.mkdirSync(CFG_DIR, { recursive: true }); fs.writeFileSync(CFG, JSON.stringify(c, null, 2), { mode: 0o600 }); };
 const keysOf = () => loadCfg().keys || {};
-const readBody = req => new Promise(r => { let d = ''; req.on('data', c => d += c); req.on('end', () => { try { r(JSON.parse(d || '{}')); } catch { r({}); } }); });
+const readBody = req => new Promise(r => { let d = '', n = 0; req.on('data', c => { n += c.length; if (n > 30 * 1024 * 1024) { req.destroy(); r({}); return; } d += c; }); req.on('end', () => { try { r(JSON.parse(d || '{}')); } catch { r({}); } }); });
 const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
 const PORT = parseInt(process.env.PORT, 10) || 8787;
 const ORIGIN_RE = new RegExp('^http://(localhost|127\\.0\\.0\\.1):' + PORT + '$');
 let T = null;
 try { T = require('./tools'); } catch (e) { console.log('Nástroje pro soubory nejsou k dispozici:', e.message); }
+
+// ---------- chaty: uložení na serveru + vlastní složka souborů pro každý chat ----------
+const CHATS = path.join(CFG_DIR, 'chats'), CTRASH = path.join(CFG_DIR, 'chats-trash');
+const okId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{6,48}$/.test(id);
+const toolsCache = new Map();
+function tc(id) {
+  if (!T) return null;
+  if (!id) return T;
+  if (!okId(id)) throw new Error('neplatné id chatu');
+  if (!toolsCache.has(id)) toolsCache.set(id, T.make(path.join(T.chatsDir, id)));
+  return toolsCache.get(id);
+}
+function readMeta(file) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const b = Buffer.alloc(4096), n = fs.readSync(fd, b, 0, 4096, 0), t = b.toString('utf8', 0, n), i = t.indexOf('\n');
+    return JSON.parse(i < 0 ? t : t.slice(0, i));
+  } finally { fs.closeSync(fd); }
+}
+function listChats(dir, withFiles) {
+  if (!fs.existsSync(dir)) return [];
+  const out = [];
+  for (const f of fs.readdirSync(dir)) {
+    if (!f.endsWith('.json')) continue;
+    try { const m = readMeta(path.join(dir, f)); if (okId(m.id)) { if (withFiles && T) m.files = tc(m.id).countFiles(); out.push(m); } } catch {}
+  }
+  return out.sort((a, b) => (b.updated || 0) - (a.updated || 0));
+}
+function saveChat(chat) {
+  if (!chat || !okId(chat.id)) throw new Error('neplatné id chatu');
+  fs.mkdirSync(CHATS, { recursive: true });
+  const meta = { id: chat.id, title: String(chat.title || 'Nový chat').slice(0, 80), created: Number(chat.created) || Date.now(), updated: Date.now(), tools: !!chat.tools, preview: String(chat.preview || '').slice(0, 120) };
+  chat.updated = meta.updated; chat.title = meta.title; chat.created = meta.created;
+  const f = path.join(CHATS, chat.id + '.json'), tmp = f + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(meta) + '\n' + JSON.stringify(chat));
+  fs.renameSync(tmp, f);
+  return meta;
+}
+function loadChat(id) {
+  if (!okId(id)) throw new Error('neplatné id chatu');
+  const f = path.join(CHATS, id + '.json');
+  if (!fs.existsSync(f)) throw new Error('chat neexistuje');
+  const t = fs.readFileSync(f, 'utf8');
+  return JSON.parse(t.slice(t.indexOf('\n') + 1));
+}
+const mv = (a, b) => { try { fs.renameSync(a, b); } catch (e) { if (e.code === 'EXDEV') { fs.cpSync(a, b, { recursive: true }); fs.rmSync(a, { recursive: true, force: true }); } else throw e; } };
+const filesDir = id => T ? path.join(T.chatsDir, id) : null;
+function deleteChat(id) {
+  if (!okId(id)) throw new Error('neplatné id chatu');
+  const f = path.join(CHATS, id + '.json');
+  if (!fs.existsSync(f)) throw new Error('chat neexistuje');
+  fs.mkdirSync(CTRASH, { recursive: true });
+  mv(f, path.join(CTRASH, id + '.json'));
+  const d = filesDir(id);
+  if (d && fs.existsSync(d)) { const dst = path.join(CTRASH, id + '-files'); fs.rmSync(dst, { recursive: true, force: true }); mv(d, dst); }
+  toolsCache.delete(id);
+}
+function restoreChat(id) {
+  if (!okId(id)) throw new Error('neplatné id chatu');
+  const f = path.join(CTRASH, id + '.json');
+  if (!fs.existsSync(f)) throw new Error('chat v koši neexistuje');
+  if (fs.existsSync(path.join(CHATS, id + '.json'))) throw new Error('chat s tímto id už existuje');
+  fs.mkdirSync(CHATS, { recursive: true });
+  mv(f, path.join(CHATS, id + '.json'));
+  const src = path.join(CTRASH, id + '-files'), d = filesDir(id);
+  if (d && fs.existsSync(src) && !fs.existsSync(d)) { fs.mkdirSync(path.dirname(d), { recursive: true }); mv(src, d); }
+}
+function purgeChat(id) {
+  if (!okId(id)) throw new Error('neplatné id chatu');
+  fs.rmSync(path.join(CTRASH, id + '.json'), { force: true });
+  fs.rmSync(path.join(CTRASH, id + '-files'), { recursive: true, force: true });
+}
 
 const BAD = /(embed|rerank|tts|whisper|speech|audio|live|transcri|guard|safety|moderat|image|imagen|veo|video|flux|diffusion|retriev|ocr|parse|clip|translate|aqa|robot|computer-use|lyria|reward|bge|parakeet|canary|riva|trellis|sdxl|cosmos|nvclip|paligemma|deep-?research|banana|genie|antigravity|learnlm)/i;
 
@@ -199,7 +271,7 @@ http.createServer(async (req, res) => {
   const hostH = (req.headers.host || '').toLowerCase();
   if (hostH !== 'localhost:' + PORT && hostH !== '127.0.0.1:' + PORT) { res.writeHead(403); return res.end('forbidden'); }
   if (req.headers.origin && !ORIGIN_RE.test(req.headers.origin)) { res.writeHead(403); return res.end('forbidden'); }
-  if (req.method === 'POST' && req.headers['x-multiai'] !== '1') { res.writeHead(403); return res.end('forbidden'); }
+  if (req.method !== 'GET' && req.method !== 'HEAD' && req.headers['x-multiai'] !== '1') { res.writeHead(403); return res.end('forbidden'); }
   try {
     if (req.method === 'GET' && url.pathname === '/') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -214,24 +286,31 @@ http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': types[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'public, max-age=86400' });
       return fs.createReadStream(f).pipe(res);
     }
+    if (url.pathname === '/api/chats' && req.method === 'GET') return json(res, 200, { chats: listChats(CHATS, true) });
+    if (url.pathname === '/api/chats/trash' && req.method === 'GET') return json(res, 200, { chats: listChats(CTRASH, false) });
+    if (url.pathname === '/api/chats/get' && req.method === 'GET') return json(res, 200, loadChat(url.searchParams.get('id')));
+    if (url.pathname === '/api/chats/save' && req.method === 'POST') { const b = await readBody(req); return json(res, 200, { meta: saveChat(b.chat) }); }
+    if (url.pathname === '/api/chats/delete' && req.method === 'POST') { deleteChat((await readBody(req)).id); return json(res, 200, { ok: true }); }
+    if (url.pathname === '/api/chats/restore' && req.method === 'POST') { restoreChat((await readBody(req)).id); return json(res, 200, { ok: true }); }
+    if (url.pathname === '/api/chats/purge' && req.method === 'POST') { purgeChat((await readBody(req)).id); return json(res, 200, { ok: true }); }
     if (url.pathname === '/api/tools') return json(res, 200, { available: !!T, root: T ? T.ROOT : '' });
     if (url.pathname === '/api/files' || url.pathname === '/api/file' || url.pathname === '/api/upload' || url.pathname.startsWith('/api/files/')) {
       if (!T) return json(res, 501, { error: 'Nástroje pro soubory nejsou k dispozici (chybí tools.js nebo balíčky)' });
       if (url.pathname === '/api/files' && req.method === 'GET') {
         const dir = url.searchParams.get('path') || '';
-        return json(res, 200, { path: dir, entries: T.listDir(dir) });
+        return json(res, 200, { path: dir, entries: tc(url.searchParams.get('chat')).listDir(dir) });
       }
       if (url.pathname === '/api/file' && req.method === 'GET') {
-        const fi = T.fileInfo(url.searchParams.get('path') || '');
+        const fi = tc(url.searchParams.get('chat')).fileInfo(url.searchParams.get('path') || '');
         res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': fi.size, 'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(fi.name), 'X-Content-Type-Options': 'nosniff' });
         return fs.createReadStream(fi.abs).pipe(res);
       }
       if (url.pathname === '/api/upload' && req.method === 'POST') {
-        try { const pth = await T.saveUpload(url.searchParams.get('dir') || '', url.searchParams.get('name') || 'soubor', req, 50 * 1024 * 1024); return json(res, 200, { path: pth }); }
+        try { const pth = await tc(url.searchParams.get('chat')).saveUpload(url.searchParams.get('dir') || '', url.searchParams.get('name') || 'soubor', req, 50 * 1024 * 1024); return json(res, 200, { path: pth }); }
         catch (e) { return json(res, String(e.message).includes('velký') ? 413 : 400, { error: e.message }); }
       }
-      if (url.pathname === '/api/files/delete' && req.method === 'POST') { const b = await readBody(req); return json(res, 200, { trash: T.softDelete(b.path) }); }
-      if (url.pathname === '/api/files/mkdir' && req.method === 'POST') { const b = await readBody(req); return json(res, 200, { path: T.mkdirApi(b.path) }); }
+      if (url.pathname === '/api/files/delete' && req.method === 'POST') { const b = await readBody(req); return json(res, 200, { trash: tc(b.chat).softDelete(b.path) }); }
+      if (url.pathname === '/api/files/mkdir' && req.method === 'POST') { const b = await readBody(req); return json(res, 200, { path: tc(b.chat).mkdirApi(b.path) }); }
     }
     if (url.pathname === '/api/agent' && req.method === 'POST') {
       if (!T) return json(res, 501, { error: 'Nástroje pro soubory nejsou k dispozici (chybí tools.js nebo balíčky)' });
@@ -240,6 +319,7 @@ http.createServer(async (req, res) => {
       const mode = body.mode === 'manual' ? 'manual' : (body.mode === 'fast' ? 'fast' : 'smart');
       if (!PROVIDERS[provider] || !keysOf()[provider]) return json(res, 400, { error: 'chybí klíč pro ' + provider });
       if (!Array.isArray(body.messages)) return json(res, 400, { error: 'chybí messages' });
+      const TT = tc(body.chat);
       const cac = new AbortController();
       res.on('close', () => cac.abort());
       let cands = mode === 'manual' ? [{ provider, model }] : await candidates(provider, mode);
@@ -257,7 +337,7 @@ http.createServer(async (req, res) => {
           while (rounds < MAX_ROUNDS) {
             if (cac.signal.aborted) break outer;
             compact(msgs);
-            const r = await chatOnce(c, msgs, T.TOOL_DEFS, cac.signal);
+            const r = await chatOnce(c, msgs, TT.TOOL_DEFS, cac.signal);
             if (!r.ok) {
               if (cac.signal.aborted) break outer;
               penalize(c, r);
@@ -277,7 +357,7 @@ http.createServer(async (req, res) => {
               const name = tc.function && tc.function.name;
               let args = {}, bad = '';
               try { args = JSON.parse((tc.function && tc.function.arguments) || '{}'); } catch { bad = 'neplatný JSON v argumentech'; }
-              const out = bad ? { text: 'Chyba: ' + bad, created: [] } : await T.run(name, args);
+              const out = bad ? { text: 'Chyba: ' + bad, created: [] } : await TT.run(name, args);
               send({ tool: { name, args: shorten(args), result: out.text.slice(0, 400), created: out.created } });
               msgs.push({ role: 'tool', tool_call_id: tc.id, name, content: out.text });
             }

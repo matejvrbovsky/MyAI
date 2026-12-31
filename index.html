@@ -1,82 +1,140 @@
 <!doctype html>
 <html lang="cs"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>MultiAI</title>
 <link rel="stylesheet" href="/katex/katex.min.css">
 <script defer src="/katex/katex.min.js"></script>
 <style>
-:root{color-scheme:dark;--bg:#111318;--card:#1b1e26;--bd:#2c303b;--fg:#e8e9ee;--mut:#8b90a0;--ac:#6ea8fe}
+:root{color-scheme:dark;--bg:#0F1218;--card:#171B24;--card2:#1E2330;--bd:#2A3040;--fg:#E8EAF0;--mut:#9BA3B4;--ac:#8B83FF;--teal:#4CD3B8;--sb:env(safe-area-inset-bottom,0px)}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif}
-header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--bd);padding:8px 12px;display:flex;gap:6px;align-items:center}
-header h1{font-size:16px;margin:0;flex:1}
-button,select,input,textarea{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:8px}
-button{background:var(--ac);color:#06101f;border:0;font-weight:600}
-button.ghost{background:var(--card);color:var(--fg);border:1px solid var(--bd)}
-.panel{padding:8px 12px;border-bottom:1px solid var(--bd);display:none}
-.panel.on{display:block}
-.row{display:flex;gap:6px;margin:6px 0;align-items:center}
-.row>*{min-width:0}
-.row input{flex:1}
-.row select{flex:1}
-.rk{font-size:12px;color:var(--mut);white-space:pre-wrap;margin:4px 0 10px;word-break:break-all}
-#log{padding:12px;padding-bottom:90px}
-.turn{margin-bottom:18px}
-.u{background:#243049;border-radius:12px;padding:8px 12px;margin-bottom:8px;white-space:pre-wrap;word-break:break-word}
-.ans{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:8px 12px;margin-bottom:8px}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+button,input,select,textarea{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:8px}
+button{background:var(--ac);color:#0B0D12;border:0;font-weight:600;cursor:pointer}
+button.ghost{background:var(--card2);color:var(--fg);border:1px solid var(--bd);font-weight:500}
+button.danger{background:transparent;color:#FF8A8A;border:1px solid #5A2E34}
+.ib{width:44px;height:44px;padding:0;background:transparent;border:0;color:var(--fg);border-radius:14px;display:flex;align-items:center;justify-content:center;flex:none}
+#top{position:sticky;top:0;z-index:5;background:var(--bg);height:calc(60px + env(safe-area-inset-top,0px));padding:env(safe-area-inset-top,0px) 8px 0;display:flex;align-items:center}
+#ttl{flex:1;min-width:0;height:48px;background:transparent;border:0;color:var(--fg);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 4px}
+#ttl-t{max-width:100%;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#ttl-s{display:flex;align-items:center;gap:2px;font-size:12px;color:var(--mut);font-weight:400}
+#log{max-width:760px;margin:0 auto;padding:4px 18px calc(120px + var(--sb))}
+.empty{text-align:center;padding:22vh 12px 0;color:var(--mut)}
+.empty h2{margin:0 0 6px;font-size:22px;font-weight:600;color:var(--fg)}
+.turn{margin-bottom:26px}
+.u{width:fit-content;max-width:84%;margin:14px 0 0 auto;background:var(--card2);border-radius:20px;padding:10px 16px;white-space:pre-wrap;word-break:break-word}
+.ans{margin-top:16px}
 .lab{font-size:12px;color:var(--mut);margin-bottom:4px;word-break:break-all;white-space:pre-wrap}
-.out{word-break:break-word}
+.out{word-break:break-word;line-height:1.6}
 .out.plain{white-space:pre-wrap}
 .out>*:first-child{margin-top:0}
 .out>*:last-child{margin-bottom:0}
-.out p{margin:0 0 8px}
-.out h3,.out h4,.out h5,.out h6{margin:12px 0 6px;line-height:1.3}
+.out p{margin:0 0 10px}
+.out h3,.out h4,.out h5,.out h6{margin:14px 0 6px;line-height:1.3}
 .out h3{font-size:1.15em}.out h4{font-size:1.08em}.out h5,.out h6{font-size:1em}
-.out ul,.out ol{margin:4px 0 8px;padding-left:22px}
+.out ul,.out ol{margin:4px 0 10px;padding-left:22px}
 .out li{margin:2px 0}
-.out code{background:#0d0f14;padding:1px 5px;border-radius:5px;font:13px ui-monospace,monospace}
-.out pre{background:#0d0f14;border:1px solid var(--bd);border-radius:8px;padding:8px 10px;overflow-x:auto;margin:6px 0}
+.out code{background:#0D1016;padding:1px 6px;border-radius:6px;font:13px ui-monospace,monospace}
+.out pre{background:#0D1016;border-radius:14px;padding:12px 14px;overflow-x:auto;margin:8px 0}
 .out pre code{padding:0;background:none}
-.out blockquote{margin:6px 0;padding:2px 10px;border-left:3px solid var(--bd);color:var(--mut)}
+.out blockquote{margin:8px 0;padding:2px 12px;border-left:3px solid var(--bd);color:var(--mut)}
 .out a{color:var(--ac)}
-.out hr{border:0;border-top:1px solid var(--bd);margin:10px 0}
-.out .tw{overflow-x:auto;margin:6px 0}
+.out hr{border:0;border-top:1px solid var(--bd);margin:12px 0}
+.out .tw{overflow-x:auto;margin:8px 0}
 .out table{border-collapse:collapse;font-size:13px}
 .out th,.out td{border:1px solid var(--bd);padding:4px 8px;text-align:left}
 .out th{background:#222733}
 .out .mathb{overflow-x:auto;overflow-y:hidden;margin:6px 0}
 .out .katex-display{overflow-x:auto;overflow-y:hidden;margin:.4em 0}
 .out pre.mathraw{color:var(--mut)}
-.note{font-size:12px;color:#e0a96d;margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.note button{padding:4px 10px;font-size:12px}
-#bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--bd);padding:8px 12px;display:flex;gap:8px}
-#inp{flex:1;resize:none;height:44px}
+.note{font-size:12px;color:#E0A96D;margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.note button{padding:4px 12px;min-height:32px;font-size:12px}
+.tools{margin:4px 0 8px}
+.tdet summary{display:inline-flex;align-items:center;min-height:32px;padding:0 12px;border-radius:16px;background:var(--card);color:var(--teal);font-size:13px;cursor:pointer;list-style:none}
+.tdet summary::-webkit-details-marker{display:none}
+.tbody{font-size:12px;color:var(--mut);margin:6px 0;display:flex;flex-direction:column;gap:3px;word-break:break-all}
+.tool{background:#12151C;border-radius:8px;padding:4px 8px}
+.tlinks{display:flex;flex-direction:column;gap:2px;margin-top:4px;font-size:13px}
+.tlink{color:var(--ac)}
+.stepsbox{margin:10px 0 4px}
+.stepsbox>summary{display:inline-flex;align-items:center;min-height:32px;padding:0 12px;border-radius:16px;background:var(--card);color:var(--teal);font-size:13px;cursor:pointer;list-style:none}
+.stepsbox>summary::-webkit-details-marker{display:none}
+.stepsinner{margin-top:8px}
+.step{border:1px solid var(--bd);border-radius:14px;margin-bottom:8px;padding:6px 12px}
+.step summary{cursor:pointer;margin-bottom:0}
+.step[open] summary{margin-bottom:6px}
+.step .ans{margin-top:6px}
+.ans.final{margin-top:12px}
+#bar{position:fixed;left:0;right:0;bottom:0;z-index:4;padding:16px 12px calc(14px + var(--sb));background:linear-gradient(rgba(15,18,24,0),var(--bg) 38%)}
+.comp{max-width:760px;margin:0 auto;display:flex;align-items:flex-end;gap:2px;background:var(--card);border-radius:28px;padding:4px}
+#inp{flex:1;min-width:0;border:0;background:transparent;resize:none;max-height:140px;min-height:44px;padding:10px 6px;line-height:24px;outline:none;border-radius:0}
+#send{width:44px;height:44px;border-radius:22px;background:var(--fg);color:#0B0D12;padding:0;flex:none;display:flex;align-items:center;justify-content:center}
+#send[disabled]{opacity:.4}
+#att{position:relative}
+#att.on::after{content:'';position:absolute;top:9px;right:9px;width:9px;height:9px;border-radius:50%;background:var(--teal)}
+#scrim{position:fixed;inset:0;background:rgba(0,0,0,.6);opacity:0;pointer-events:none;transition:opacity .2s;z-index:20}
+#scrim.on{opacity:1;pointer-events:auto}
+#drawer{position:fixed;top:0;bottom:0;left:0;width:min(318px,86vw);background:#12151C;border-radius:0 22px 22px 0;z-index:30;transform:translateX(-102%);transition:transform .22s;display:flex;flex-direction:column;padding:calc(12px + env(safe-area-inset-top,0px)) 8px calc(8px + var(--sb))}
+#drawer.on{transform:none}
+.dsearch{display:flex;align-items:center;gap:8px;height:44px;border-radius:22px;background:#1A1F2A;padding:0 14px;color:var(--mut);margin:0 4px 6px}
+.dsearch input{flex:1;min-width:0;height:40px;border:0;background:transparent;padding:0;outline:none;border-radius:0}
+#dlist{flex:1;overflow-y:auto}
+.gl{padding:14px 12px 6px;font-size:12px;font-weight:500;color:var(--mut)}
+.di{width:100%;height:44px;border:0;background:transparent;color:var(--fg);display:flex;align-items:center;gap:10px;padding:0 12px;border-radius:12px;font-size:15px;font-weight:400;text-align:left}
+.di.on{background:#1D2230}
+.di .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fc{display:inline-flex;align-items:center;gap:3px;color:var(--mut);font-size:12px}
+.dfoot{border-top:1px solid #222836;padding:10px 4px 0;display:flex;align-items:center;gap:6px}
+.avatar{width:36px;height:36px;border-radius:18px;background:var(--ac);color:#0B0D12;font-weight:600;display:flex;align-items:center;justify-content:center;flex:none}
+#sheet{position:fixed;left:0;right:0;bottom:0;max-height:88vh;background:#151922;border-top:1px solid var(--bd);border-radius:24px 24px 0 0;z-index:40;transform:translateY(102%);transition:transform .22s;display:flex;flex-direction:column;padding:8px 16px 0}
+#sheet.on{transform:none}
+.grab{width:40px;height:4px;border-radius:2px;background:#3A4256;align-self:center;margin-bottom:6px}
+.sh-head{display:flex;align-items:center}
+.sh-head h2{margin:0;flex:1;font-size:20px;font-weight:600}
+#sh-body{overflow-y:auto;padding-bottom:calc(20px + var(--sb))}
+#sh-body h3{margin:18px 0 6px;font-size:13px;font-weight:600;color:var(--mut)}
+.card{background:#1B2030;border-radius:16px;padding:12px 14px;margin:8px 0}
+.row{display:flex;gap:6px;margin:6px 0;align-items:center}
+.row>*{min-width:0}
+.row input{flex:1}
+.row select{flex:1}
+.rk{font-size:12px;color:var(--mut);white-space:pre-wrap;margin:4px 0 10px;word-break:break-all}
 .orch{margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid var(--bd)}
 .orch label{flex:1;font-size:12px;color:var(--mut);display:flex;flex-direction:column;gap:2px}
 .orch select{width:100%}
-.step{border:1px solid var(--bd);border-radius:12px;background:var(--card);margin-bottom:8px;padding:6px 12px}
-.step summary{cursor:pointer;margin-bottom:0}
-.step[open] summary{margin-bottom:6px}
-.ans.final{border-color:var(--ac)}
-.tools{font-size:12px;color:var(--mut);margin:2px 0 8px;display:flex;flex-direction:column;gap:3px;word-break:break-all}
-.tool{background:#12151c;border-radius:6px;padding:3px 6px}
-.tlink{color:var(--ac)}
-.frow{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--bd)}
+.chk{display:flex;align-items:center;gap:10px;font-size:15px}
+.chk input{flex:none;width:20px;height:20px}
+.frow{display:flex;gap:8px;align-items:center;min-height:52px;border-bottom:1px solid #222836}
 .frow .fname{flex:1;min-width:0;word-break:break-all;color:var(--fg);text-decoration:none}
 .frow a.fname{color:var(--ac)}
 .fsize{font-size:12px;color:var(--mut)}
-.chk{display:flex;align-items:center;gap:6px;font-size:14px}
-#att{padding:8px 10px}
+.big{width:100%;min-height:48px;margin:6px 0}
+#toast{position:fixed;left:50%;bottom:calc(96px + var(--sb));transform:translateX(-50%);background:#2A3040;color:var(--fg);padding:10px 16px;border-radius:14px;font-size:14px;max-width:86vw;opacity:0;pointer-events:none;transition:opacity .2s;z-index:60}
+#toast.on{opacity:1}
 </style></head><body>
-<header><h1>MultiAI</h1>
-<button class="ghost" onclick="tog('#keys')">Klíče</button>
-<button class="ghost" onclick="tog('#pick')">Modely</button>
-<button class="ghost" onclick="reset()">Nový</button></header>
-<div id="keys" class="panel"></div>
-<div id="pick" class="panel on"></div>
-<div id="files" class="panel"></div>
-<div id="log"></div>
-<div id="bar"><button id="att" class="ghost" onclick="toggleFiles()" title="Soubory a nástroje">📎</button><textarea id="inp" placeholder="Napiš zprávu…"></textarea><button onclick="send()">Odeslat</button></div>
+<header id="top">
+<button class="ib" aria-label="Otevřít menu s chaty" onclick="openDrawer()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 16h10"/></svg></button>
+<button id="ttl" aria-label="Režim a modely" onclick="openSheet('set')"><span id="ttl-t">Nový chat</span><span id="ttl-s"><span id="ttl-m"></span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></span></button>
+<button class="ib" aria-label="Nový chat" onclick="startChat()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5H6.5A1.5 1.5 0 005 6.5v11A1.5 1.5 0 006.5 19h11a1.5 1.5 0 001.5-1.5V12M17.5 4.5a1.8 1.8 0 012.5 2.5L12 15l-3.5 1 1-3.5z"/></svg></button>
+</header>
+<main id="log"></main>
+<div id="bar"><div class="comp">
+<button class="ib" id="att" aria-label="Soubory a nástroje" onclick="openSheet('files')"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+<textarea id="inp" rows="1" aria-label="Zpráva" placeholder="Zeptej se na cokoli"></textarea>
+<button id="send" aria-label="Odeslat" onclick="send()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+</div></div>
+<div id="scrim" onclick="closeAll()"></div>
+<aside id="drawer" aria-label="Chaty"></aside>
+<section id="sheet" role="dialog" aria-modal="true" aria-labelledby="sh-title">
+<div class="grab"></div>
+<div class="sh-head"><h2 id="sh-title"></h2><button class="ib" aria-label="Zavřít" onclick="closeAll()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<div id="sh-body">
+<div id="s-files" class="sec"></div>
+<div id="s-set" class="sec"><h3>Režim a modely</h3><div id="pick"></div><div id="chatset"></div><h3>API klíče</h3><div id="keys"></div></div>
+<div id="s-trash" class="sec"></div>
+<div id="s-chat" class="sec"></div>
+</div>
+</section>
+<div id="toast" role="status"></div>
 <script>
 const $ = s => document.querySelector(s);
 const state = { providers: [], hist: { A: [], B: [] }, dialog: [] };
@@ -84,14 +142,19 @@ let orch = { mode: 'side', first: 'A', reviewer: 'B', planner: 'A', executor: 'B
 try { Object.assign(orch, JSON.parse(localStorage.getItem('orch') || '{}')); } catch {}
 let sel = {};
 try { sel = JSON.parse(localStorage.getItem('sel') || '{}') || {}; } catch {}
-const tog = s => $(s).classList.toggle('on');
 const JH = { 'Content-Type': 'application/json', 'X-MultiAI': '1' };
+let cur = null, curSaved = false, busy = false, chatList = [], sheetName = '', dq = '', fdir = '', fmsg = '';
+const MODE_LABEL = { side: 'Vedle sebe', second: 'Druhý názor', pipe: 'Pipeline', synth: 'Syntéza' };
+const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+const CLIP = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5l-8.5 8.5a5 5 0 01-7-7L14 4.5a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L15 7.5"/></svg>';
+const svg22 = d => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
 async function api(p, o) {
   const r = await fetch(p, o);
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || r.status);
   return j;
 }
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('on'), 2600); }
 async function init() {
   state.providers = await api('/api/providers');
   renderKeys(); renderPick();
@@ -111,10 +174,11 @@ function renderKeys() {
     row.append(lab, inp, b); el.append(row);
   });
 }
+
 function renderPick() {
   const el = $('#pick'); el.innerHTML = '';
   const keyed = state.providers.filter(p => p.hasKey);
-  if (!keyed.length) { el.textContent = 'Nejdřív vlož alespoň jeden klíč (tlačítko Klíče).'; return; }
+  if (!keyed.length) { el.textContent = 'Nejdřív vlož alespoň jeden API klíč (níže).'; return; }
   el.append(renderOrch());
   ['A', 'B'].forEach((s, idx) => {
     let c = sel[s] = sel[s] || {};
@@ -164,14 +228,7 @@ function renderPick() {
     el.append(r1, r2, inf);
   });
 }
-function mkBox(s) {
-  const c = sel[s] || {};
-  const d = document.createElement('div'); d.className = 'ans';
-  const h = document.createElement('div'); h.className = 'lab';
-  h.textContent = s + ' · ' + (c.provider || '?') + ' / ' + (c.mode === 'manual' ? (c.model || '?') : 'auto ' + (c.mode === 'fast' ? 'rychlý' : 'chytrý'));
-  const o = document.createElement('div'); o.className = 'out plain'; o.textContent = '…';
-  d.append(h, o); return { d, o, h, acc: '' };
-}
+
 function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 function unesc(s) { return s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&'); }
 const texCache = new Map();
@@ -303,6 +360,7 @@ function md(src) {
   return out.join('');
 }
 
+
 function plain(box, t) { box.o.className = 'out plain'; box.o.textContent = t; }
 function paint(box) {
   if (box._p) return;
@@ -310,10 +368,27 @@ function paint(box) {
   requestAnimationFrame(() => { box._p = 0; box.o.className = 'out'; box.o.innerHTML = md(box.acc); });
 }
 function addNote(box, msg, retry, label) {
-  const n = document.createElement('div'); n.className = 'note';
-  if (msg) { const t = document.createElement('span'); t.textContent = '⚠ ' + msg; n.append(t); }
-  if (retry) { const b = document.createElement('button'); b.className = 'ghost'; b.textContent = label || '↻ Zkusit znovu'; b.onclick = retry; n.append(b); }
+  const n = el('div', 'note');
+  if (msg) { n.append(el('span', null, '⚠ ' + msg)); box.noteMsg = msg; }
+  if (retry) { const b = el('button', 'ghost', label || '↻ Zkusit znovu'); b.onclick = retry; n.append(b); }
   box.d.append(n); box.note = n;
+}
+const dl = p => '/api/file?chat=' + encodeURIComponent(cur.id) + '&path=' + encodeURIComponent(p);
+function addTool(box, t, quiet) {
+  if (!box.tl) {
+    box.tl = el('div', 'tools');
+    const det = el('details', 'tdet'), sm = el('summary', null, ''), body = el('div', 'tbody'), links = el('div', 'tlinks');
+    det.append(sm, body); box.tl.append(det, links);
+    box.tl._r = { sm, body, links, n: 0 };
+    box.o.before(box.tl);
+  }
+  const r = box.tl._r; r.n++;
+  if (!quiet) box.toolData.push(t);
+  const a = JSON.stringify(t.args || {});
+  r.body.append(el('div', 'tool', t.name + '(' + (a.length > 90 ? a.slice(0, 90) + '…' : a) + ') → ' + String(t.result || '').slice(0, 140).replace(/\n/g, ' ')));
+  r.sm.textContent = '✓ Použito nástrojů: ' + r.n + ' · ' + t.name;
+  (t.created || []).forEach(p => { const l = el('a', 'tlink', '⬇ ' + p); l.href = dl(p); l.setAttribute('download', ''); r.links.append(l); });
+  if (!quiet && t.created && t.created.length && sheetName === 'files') loadFiles();
 }
 async function runModel(s, messages, box, retry, tools) {
   const { provider, mode, model } = sel[s] || {};
@@ -321,9 +396,9 @@ async function runModel(s, messages, box, retry, tools) {
   if (!provider || (mode === 'manual' && !model)) { plain(box, 'Vyber poskytovatele (a model, pokud je ručně).'); return { text: '', interrupted: true }; }
   let acc = '', finish = '', done = false, errMsg = '', raw = '', failed = '', limitHit = 0;
   box.acc = '';
-  if (box.tl) box.tl.innerHTML = '';
+  if (box.tl) { box.tl.remove(); box.tl = null; } box.toolData = [];
   try {
-    const r = await fetch(tools ? '/api/agent' : '/api/chat', { method: 'POST', headers: JH, body: JSON.stringify({ provider, mode, model, messages }) });
+    const r = await fetch(tools ? '/api/agent' : '/api/chat', { method: 'POST', headers: JH, body: JSON.stringify({ provider, mode, model, messages, chat: cur.id }) });
     if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || r.status); }
     const u = r.headers.get('x-used');
     if (u) {
@@ -368,116 +443,71 @@ async function runModel(s, messages, box, retry, tools) {
   else if (limitHit) addNote(box, 'dosažen limit kroků (' + limitHit + ') – toto je jen souhrn, úkol nemusí být hotový', () => { $('#inp').value = 'Pokračuj tam, kde jsi skončil, a dokonči zbývající část úkolu.'; send(); }, '▶ Pokračovat');
   return { text: acc, interrupted };
 }
-let toolsOn = localStorage.getItem('tools') === '1';
-let fdir = '', fmsg = '';
-const dl = p => '/api/file?path=' + encodeURIComponent(p);
-const fmtSize = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
-function updAtt() { const b = $('#att'); b.textContent = toolsOn ? '📎✓' : '📎'; b.style.borderColor = toolsOn ? 'var(--ac)' : ''; }
-function toggleFiles() { tog('#files'); if ($('#files').classList.contains('on')) loadFiles(); }
-async function uploadFiles(files) {
-  for (const f of files) {
-    fmsg = 'Nahrávám ' + f.name + '…'; const st = $('#fstat'); if (st) st.textContent = fmsg;
-    try {
-      const r = await fetch('/api/upload?dir=' + encodeURIComponent(fdir) + '&name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'X-MultiAI': '1' }, body: f });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || r.status);
-    } catch (e) { fmsg = '⚠ ' + f.name + ': ' + e.message; await loadFiles(); return; }
-  }
-  fmsg = '✓ Nahráno'; await loadFiles();
-}
-async function loadFiles() {
-  const el = $('#files'); el.innerHTML = '';
-  const top = document.createElement('div'); top.className = 'row';
-  const lab = document.createElement('label'); lab.className = 'chk';
-  const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = toolsOn; cb.style.flex = 'none';
-  cb.onchange = () => { toolsOn = cb.checked; localStorage.setItem('tools', toolsOn ? '1' : '0'); updAtt(); };
-  lab.append(cb, document.createTextNode(' AI smí pracovat se soubory (nástroje)'));
-  top.append(lab); el.append(top);
-  let j;
-  try { j = await api('/api/files?path=' + encodeURIComponent(fdir)); }
-  catch (e) { const m = document.createElement('div'); m.className = 'rk'; m.textContent = '⚠ ' + e.message; el.append(m); return; }
-  const crumb = document.createElement('div'); crumb.className = 'rk'; crumb.textContent = '📁 /' + fdir;
-  el.append(crumb);
-  const bar = document.createElement('div'); bar.className = 'row';
-  const mkb = (t, fn) => { const b = document.createElement('button'); b.className = 'ghost'; b.textContent = t; b.onclick = fn; bar.append(b); return b; };
-  if (fdir) mkb('↑ Nahoru', () => { fdir = fdir.split('/').slice(0, -1).join('/'); loadFiles(); });
-  const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true; inp.style.display = 'none';
-  inp.onchange = () => uploadFiles([...inp.files]);
-  mkb('⬆ Nahrát', () => inp.click());
-  mkb('＋ Složka', async () => {
-    const n = prompt('Název nové složky:'); if (!n) return;
-    try { await api('/api/files/mkdir', { method: 'POST', headers: JH, body: JSON.stringify({ path: (fdir ? fdir + '/' : '') + n }) }); } catch (e) { fmsg = '⚠ ' + e.message; }
-    loadFiles();
-  });
-  mkb('↻', () => loadFiles());
-  bar.append(inp); el.append(bar);
-  const st = document.createElement('div'); st.id = 'fstat'; st.className = 'rk'; st.textContent = fmsg; el.append(st);
-  if (!j.entries.length) { const m = document.createElement('div'); m.className = 'rk'; m.textContent = '(prázdná složka)'; el.append(m); }
-  for (const e of j.entries) {
-    const full = (fdir ? fdir + '/' : '') + e.name;
-    const row = document.createElement('div'); row.className = 'frow';
-    let nm;
-    if (e.dir) { nm = document.createElement('span'); nm.className = 'fname'; nm.textContent = '📁 ' + e.name; nm.style.cursor = 'pointer'; nm.onclick = () => { fdir = full; loadFiles(); }; }
-    else { nm = document.createElement('a'); nm.className = 'fname'; nm.href = dl(full); nm.setAttribute('download', e.name); nm.textContent = '📄 ' + e.name; }
-    const sz = document.createElement('span'); sz.className = 'fsize'; sz.textContent = e.dir ? '' : fmtSize(e.size);
-    const del = document.createElement('button'); del.className = 'ghost'; del.textContent = '🗑';
-    del.onclick = async () => {
-      if (!confirm('Přesunout do koše: ' + e.name + '?')) return;
-      try { await api('/api/files/delete', { method: 'POST', headers: JH, body: JSON.stringify({ path: full }) }); fmsg = '✓ Přesunuto do koše'; } catch (er) { fmsg = '⚠ ' + er.message; }
-      loadFiles();
-    };
-    row.append(nm, sz, del); el.append(row);
-  }
-}
-function addTool(box, t) {
-  if (!box.tl) { box.tl = document.createElement('div'); box.tl.className = 'tools'; box.o.before(box.tl); }
-  const d = document.createElement('div'); d.className = 'tool';
-  const a = JSON.stringify(t.args || {});
-  d.textContent = '🔧 ' + t.name + '(' + (a.length > 90 ? a.slice(0, 90) + '…' : a) + ') → ' + String(t.result || '').slice(0, 140).replace(/\n/g, ' ');
-  box.tl.append(d);
-  (t.created || []).forEach(p => { const l = document.createElement('a'); l.className = 'tlink'; l.href = dl(p); l.setAttribute('download', ''); l.textContent = '⬇ ' + p; box.tl.append(l); });
-  if (t.created && t.created.length && $('#files').classList.contains('on')) loadFiles();
-}
+
+const lock = async fn => { if (busy) return; busy = true; updSend(); try { await fn(); } finally { busy = false; updSend(); } };
 async function ask(s, text, box) {
   const h = state.hist[s];
   h.push({ role: 'user', content: text });
-  const retry = () => { box.acc = ''; plain(box, '…'); ask(s, text, box); };
-  const r = await runModel(s, h, box, retry, toolsOn);
+  const retry = () => lock(async () => { box.acc = ''; plain(box, '…'); await ask(s, text, box); if (box.after) await box.after(); });
+  const r = await runModel(s, h, box, retry, !!cur.tools);
   if (r.text && !r.interrupted) h.push({ role: 'assistant', content: r.text }); else h.pop();
 }
-
 const LANG = ' Odpovídej ve stejném jazyce, v jakém píše uživatel. Matematické vzorce piš v LaTeXu ($...$ v textu, $$...$$ samostatně na vlastních řádcích).';
 const PLAN_SYS = 'Jsi plánovač. Rozlož úkol uživatele na jasný, stručný plán v číslovaných krocích, uveď klíčové požadavky, možná rizika a co je potřeba ověřit. Odpověď na samotný úkol NEPIŠ.';
 const EXEC_SYS = 'Jsi pečlivý vykonavatel. Vytvoř kvalitní, věcnou a úplnou odpověď pro uživatele. Pokud dostaneš plán nebo připomínky, řiď se jimi, ale do výstupu je nekopíruj. Vypiš jen výslednou odpověď.';
 const CRIT_SYS = 'Jsi přísný, ale věcný kritik. Posuď odpověď vůči zadání: faktické chyby, chybějící části, logické mezery, nepřesnosti. Nevymýšlej problémy. Pokud je odpověď v pořádku, napiš na první řádek přesně "VERDIKT: OK" a stručně proč. Jinak napiš na první řádek "VERDIKT: OPRAVIT" a pod něj odrážkami konkrétní problémy a jak je opravit.';
 const REVIEW_SYS = 'Jsi druhý nezávislý odborník. Dostaneš zadání a odpověď jiného modelu. Nejdřív pod nadpisem "### Hodnocení" stručně (max. 5 odrážek) napiš, co je správně a co je chybné nebo chybí. Pak pod nadpisem "### ODPOVĚĎ" napiš finální, opravenou a vylepšenou odpověď pro uživatele, srozumitelnou sama o sobě a bez odkazů na "první model". Zachovej formátování a vzorce z původní odpovědi, neodstraňuj užitečné příklady a nevymýšlej názvy metod ani pojmy, kterými si nejsi jistý.';
 const JUDGE_SYS = 'Jsi rozhodce. Dostaneš zadání a dva návrhy odpovědi. Vytvoř nejlepší finální odpověď: vezmi správné a užitečné části z obou, oprav chyby a vyřeš rozpory. Pokud nejde rozhodnout, výslovně uveď, co je nejisté. Vypiš jen finální odpověď.';
-function mkStep(host, title) {
-  const d = document.createElement('details'); d.className = 'step'; d.open = true;
-  const sm = document.createElement('summary'); sm.className = 'lab'; sm.textContent = title + ' · …';
-  const o = document.createElement('div'); o.className = 'out plain'; o.textContent = '…';
-  d.append(sm, o); host.append(d);
-  return { d, o, h: sm, acc: '', label: title };
+
+function mkBox(s) {
+  const c = sel[s] || {};
+  const d = el('div', 'ans');
+  const h = el('div', 'lab', s + ' · ' + (c.provider || '?') + ' / ' + (c.mode === 'manual' ? (c.model || '?') : 'auto ' + (c.mode === 'fast' ? 'rychlý' : 'chytrý')));
+  const o = el('div', 'out plain', '…');
+  d.append(h, o);
+  return { d, o, h, acc: '', toolData: [] };
 }
+function mkStep(inner, title) {
+  const d = el('details', 'step'); d.open = true;
+  const sm = el('summary', 'lab', title + ' · …');
+  const o = el('div', 'out plain', '…');
+  d.append(sm, o); inner.append(d);
+  return { d, o, h: sm, acc: '', label: title, toolData: [] };
+}
+const snap = b => ({ label: b.h.textContent, text: b.acc || '', err: b.acc ? '' : (b.o.textContent || ''), tools: b.toolData || [], note: b.noteMsg || '' });
 function extractAnswer(t) {
   const m = t.match(/^#{1,4}\s*ODPOV[ĚE]Ď[^\n]*\n/mi);
   return m ? t.slice(m.index + m[0].length).trim() : t;
 }
-async function runOrch(kind, text, host) {
+function stepsWrap(host) {
+  const det = el('details', 'stepsbox'); det.open = true;
+  const sm = el('summary', null, 'Průběh · kroky');
+  const inner = el('div', 'stepsinner');
+  det.append(sm, inner); host.append(det);
+  return { det, sm, inner };
+}
+function finalBlock(host, text) {
+  const fin = el('div', 'ans final'), fo = el('div', 'out');
+  fo.innerHTML = md(text); fin.append(fo); host.append(fin);
+}
+async function runOrch(kind, text, host, idx) {
   host.innerHTML = '';
-  const rerun = () => runOrch(kind, text, host);
+  const wrap = stepsWrap(host);
+  const rerun = () => lock(() => runOrch(kind, text, host, idx));
+  const rec = [];
   const call = async (slot, title, sys, userMsg, hist, doer) => {
-    const box = mkStep(host, title);
+    const box = mkStep(wrap.inner, title);
     const msgs = [];
     if (sys) msgs.push({ role: 'system', content: sys + LANG });
     if (hist) msgs.push(...state.dialog);
     msgs.push({ role: 'user', content: userMsg });
-    const r = await runModel(slot, msgs, box, rerun, doer && toolsOn);
+    const r = await runModel(slot, msgs, box, rerun, doer && !!cur.tools);
     if (r.interrupted || !r.text) throw new Error('krok selhal');
     box.d.open = false;
+    rec.push({ title, label: box.h.textContent, text: r.text, tools: box.toolData });
     return r.text;
   };
-  let out = '';
+  let out = '', err = '';
   try {
     if (kind === 'pipe') {
       const plan = await call(orch.planner, '① Plánovač (' + orch.planner + ')', PLAN_SYS, text, true);
@@ -500,13 +530,15 @@ async function runOrch(kind, text, host) {
       if (res.some(x => x.status === 'rejected')) throw new Error('krok selhal');
       out = await call(orch.judge, '② Rozhodce (' + orch.judge + ')', JUDGE_SYS, 'Zadání:\n' + text + '\n\nNávrh A:\n' + res[0].value + '\n\nNávrh B:\n' + res[1].value, false);
     }
-  } catch { return; }
-  const fin = document.createElement('div'); fin.className = 'ans final';
-  const fh = document.createElement('div'); fh.className = 'lab'; fh.textContent = '✅ Výsledek';
-  const fo = document.createElement('div'); fo.className = 'out'; fo.innerHTML = md(out);
-  fin.append(fh, fo); host.append(fin);
-  state.dialog.push({ role: 'user', content: text }, { role: 'assistant', content: out });
-  window.scrollTo(0, document.body.scrollHeight);
+  } catch { err = 'Některý krok selhal. Můžeš to zkusit znovu.'; }
+  wrap.det.open = false; wrap.sm.textContent = 'Průběh · ' + rec.length + (rec.length === 1 ? ' krok' : rec.length < 5 ? ' kroky' : ' kroků');
+  if (!err) {
+    finalBlock(host, out);
+    state.dialog.push({ role: 'user', content: text }, { role: 'assistant', content: out });
+    window.scrollTo(0, document.body.scrollHeight);
+  }
+  cur.turns[idx] = { kind, text, steps: rec, final: out, err };
+  await saveChat();
 }
 function renderOrch() {
   const wrap = document.createElement('div'); wrap.className = 'orch';
@@ -515,7 +547,7 @@ function renderOrch() {
     const sel2 = document.createElement('select');
     sel2.innerHTML = opts.map(o => '<option value="' + o[0] + '">' + o[1] + '</option>').join('');
     sel2.value = String(orch[key]);
-    sel2.onchange = () => { orch[key] = key === 'rounds' ? parseInt(sel2.value, 10) : sel2.value; localStorage.setItem('orch', JSON.stringify(orch)); show(); };
+    sel2.onchange = () => { orch[key] = key === 'rounds' ? parseInt(sel2.value, 10) : sel2.value; localStorage.setItem('orch', JSON.stringify(orch)); show(); updTop(); };
     l.append(sel2); return l;
   };
   const AB = [['A', 'A'], ['B', 'B']];
@@ -532,26 +564,273 @@ function renderOrch() {
   wrap.append(r0, ...Object.values(holders)); show(); return wrap;
 }
 
-async function send() {
-  const text = $('#inp').value.trim(); if (!text) return;
-  $('#inp').value = '';
-  const turn = document.createElement('div'); turn.className = 'turn';
-  const u = document.createElement('div'); u.className = 'u'; u.textContent = text;
-  turn.append(u);
-  if (orch.mode === 'side') {
-    const bx = { A: mkBox('A'), B: mkBox('B') };
-    turn.append(bx.A.d, bx.B.d); $('#log').append(turn);
-    window.scrollTo(0, document.body.scrollHeight);
-    await Promise.all([ask('A', text, bx.A), ask('B', text, bx.B)]);
+
+// ---------- chaty ----------
+const newId = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+function modeText() { return (MODE_LABEL[orch.mode] || '') + (orch.mode === 'side' ? ' · A + B' : ''); }
+function updTop() { if (!cur) return; $('#ttl-t').textContent = cur.title; $('#ttl-m').textContent = modeText(); }
+function updAtt() { $('#att').classList.toggle('on', !!(cur && cur.tools)); }
+function updSend() { $('#send').disabled = busy; }
+function autosize() { const i = $('#inp'); i.style.height = 'auto'; i.style.height = Math.min(i.scrollHeight, 140) + 'px'; }
+const scrollDown = () => window.scrollTo(0, document.body.scrollHeight);
+function userBubble(t) { return el('div', 'u', t); }
+function fillBox(b, x) {
+  if (x.text) { b.acc = x.text; b.o.className = 'out'; b.o.innerHTML = md(x.text); } else plain(b, x.err || '(prázdná odpověď)');
+  (x.tools || []).forEach(t => { b.toolData.push(t); addTool(b, t, true); });
+  if (x.note) addNote(b, x.note, null);
+}
+function renderTurn(t) {
+  const turn = el('div', 'turn');
+  turn.append(userBubble(t.text));
+  if (t.kind === 'side') {
+    ['A', 'B'].forEach(s => { const x = t[s] || {}, b = mkBox(s); b.h.textContent = x.label || s; fillBox(b, x); turn.append(b.d); });
   } else {
-    const host = document.createElement('div'); host.className = 'steps';
-    turn.append(host); $('#log').append(turn);
-    window.scrollTo(0, document.body.scrollHeight);
-    await runOrch(orch.mode, text, host);
+    const host = el('div', 'steps'), wrap = stepsWrap(host);
+    (t.steps || []).forEach(st => { const b = mkStep(wrap.inner, st.title); b.h.textContent = st.label || st.title; fillBox(b, st); b.d.open = false; });
+    wrap.det.open = false; wrap.sm.textContent = 'Průběh · ' + (t.steps || []).length + ' kroků';
+    if (t.final) finalBlock(host, t.final); else if (t.err) { const n = el('div', 'note'); n.append(el('span', null, '⚠ ' + t.err)); host.append(n); }
+    turn.append(host);
+  }
+  return turn;
+}
+function emptyState() {
+  const d = el('div', 'empty'); d.append(el('h2', null, 'Čím můžu pomoct?'), el('div', null, 'Napiš zprávu, nebo přes „+“ nahraj soubory.'));
+  return d;
+}
+function renderLog() {
+  const log = $('#log'); log.innerHTML = '';
+  const done = cur.turns.filter(t => !t.pending);
+  if (!done.length) { log.append(emptyState()); return; }
+  done.forEach(t => log.append(renderTurn(t)));
+  scrollDown();
+}
+function startChat() {
+  if (busy) return toast('Počkej, až doběhne odpověď.');
+  cur = { id: newId(), title: 'Nový chat', created: Date.now(), tools: false, turns: [] };
+  curSaved = false; state.hist = { A: [], B: [] }; state.dialog = []; fdir = ''; fmsg = '';
+  localStorage.removeItem('lastChat');
+  renderLog(); updTop(); updAtt(); closeAll();
+}
+async function openChat(id) {
+  if (busy) return toast('Počkej, až doběhne odpověď.');
+  const c = await api('/api/chats/get?id=' + encodeURIComponent(id));
+  cur = { id: c.id, title: c.title || 'Nový chat', created: c.created, tools: !!c.tools, turns: c.turns || [] };
+  curSaved = true; fdir = ''; fmsg = '';
+  state.hist = (c.hist && c.hist.A && c.hist.B) ? c.hist : { A: [], B: [] }; state.dialog = c.dialog || [];
+  localStorage.setItem('lastChat', c.id);
+  renderLog(); updTop(); updAtt(); closeAll();
+}
+async function saveChat() {
+  const first = (cur.turns.find(t => t.text) || {}).text || '';
+  const body = { id: cur.id, title: cur.title, created: cur.created, tools: !!cur.tools, preview: first.slice(0, 120), turns: cur.turns, hist: state.hist, dialog: state.dialog };
+  try {
+    const r = await api('/api/chats/save', { method: 'POST', headers: JH, body: JSON.stringify({ chat: body }) });
+    curSaved = true; localStorage.setItem('lastChat', cur.id);
+    if (r && r.meta) cur.title = r.meta.title;
+    updTop();
+  } catch (e) { toast('⚠ Chat se nepodařilo uložit: ' + e.message); }
+}
+async function send() {
+  if (busy) return;
+  const text = $('#inp').value.trim(); if (!text) return;
+  busy = true; updSend();
+  try {
+    $('#inp').value = ''; autosize();
+    const log = $('#log'), em = log.querySelector('.empty'); if (em) em.remove();
+    const chat = cur;
+    if (!chat.turns.length && chat.title === 'Nový chat') chat.title = text.slice(0, 48);
+    const idx = chat.turns.length;
+    chat.turns.push({ kind: orch.mode, text, pending: true });
+    updTop();
+    const turn = el('div', 'turn'); turn.append(userBubble(text));
+    if (orch.mode === 'side') {
+      const bx = { A: mkBox('A'), B: mkBox('B') };
+      turn.append(bx.A.d, bx.B.d); log.append(turn); scrollDown();
+      const rec = () => { chat.turns[idx] = { kind: 'side', text, A: snap(bx.A), B: snap(bx.B) }; return saveChat(); };
+      bx.A.after = bx.B.after = rec;
+      await Promise.all([ask('A', text, bx.A), ask('B', text, bx.B)]);
+      await rec();
+    } else {
+      const host = el('div', 'steps'); turn.append(host); log.append(turn); scrollDown();
+      await runOrch(orch.mode, text, host, idx);
+    }
+  } finally { busy = false; updSend(); }
+}
+// ---------- panel zleva ----------
+function groupOf(ts) {
+  const day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(new Date()) - day(new Date(ts))) / 864e5);
+  return diff <= 0 ? 'Dnes' : diff === 1 ? 'Včera' : diff <= 7 ? 'Posledních 7 dní' : 'Starší';
+}
+function buildDrawer() {
+  const d = $('#drawer'); d.innerHTML = '';
+  const s = el('div', 'dsearch');
+  s.innerHTML = svg22('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>');
+  const inp = el('input'); inp.type = 'search'; inp.placeholder = 'Hledat'; inp.setAttribute('aria-label', 'Hledat v chatech'); inp.value = dq;
+  inp.oninput = () => { dq = inp.value; renderDrawerList(); };
+  s.append(inp);
+  const nb = el('button', 'di'); nb.innerHTML = svg22('<path d="M12 5H6.5A1.5 1.5 0 005 6.5v11A1.5 1.5 0 006.5 19h11a1.5 1.5 0 001.5-1.5V12M17.5 4.5a1.8 1.8 0 012.5 2.5L12 15l-3.5 1 1-3.5z"/>');
+  nb.append(el('span', 't', 'Nový chat')); nb.onclick = startChat;
+  const list = el('div'); list.id = 'dlist';
+  const foot = el('div', 'dfoot');
+  const gb = (label, icon, fn) => { const b = el('button', 'ib'); b.setAttribute('aria-label', label); b.innerHTML = svg22(icon); b.onclick = fn; return b; };
+  const who = el('div', null, 'MultiAI'); who.style.cssText = 'flex:1;font-weight:500';
+  foot.append(el('div', 'avatar', 'M'), who,
+    gb('Koš', '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>', () => openSheet('trash')),
+    gb('Nastavení, klíče a modely', '<path d="M5 8h9M18 8h1M5 16h1M10 16h9"/><circle cx="16" cy="8" r="2"/><circle cx="8" cy="16" r="2"/>', () => openSheet('set')));
+  d.append(s, nb, list, foot);
+  renderDrawerList();
+}
+function renderDrawerList() {
+  const list = $('#dlist'); if (!list) return;
+  list.innerHTML = '';
+  const q = dq.trim().toLowerCase();
+  const items = chatList.filter(c => !q || (c.title || '').toLowerCase().includes(q) || (c.preview || '').toLowerCase().includes(q));
+  if (!items.length) { list.append(el('div', 'gl', chatList.length ? 'Nic nenalezeno' : 'Zatím žádné chaty')); return; }
+  let last = '';
+  for (const c of items) {
+    const g = groupOf(c.updated || c.created || Date.now());
+    if (g !== last) { list.append(el('div', 'gl', g)); last = g; }
+    const b = el('button', 'di' + (cur && c.id === cur.id ? ' on' : ''));
+    b.append(el('span', 't', c.title || 'Nový chat'));
+    if (c.files) { const f = el('span', 'fc'); f.innerHTML = CLIP; f.append(document.createTextNode(' ' + c.files)); b.append(f); }
+    let timer = null, fired = false;
+    const cancel = () => { clearTimeout(timer); timer = null; };
+    b.onpointerdown = () => { fired = false; timer = setTimeout(() => { fired = true; openSheet('chat', c); }, 550); };
+    b.onpointerup = b.onpointerleave = b.onpointermove = cancel;
+    b.oncontextmenu = e => { e.preventDefault(); fired = true; openSheet('chat', c); };
+    b.onclick = () => { if (fired) { fired = false; return; } openChat(c.id).catch(e => toast('⚠ ' + e.message)); };
+    list.append(b);
   }
 }
-function reset() { state.hist = { A: [], B: [] }; state.dialog = []; $('#log').innerHTML = ''; }
-
-updAtt();
-init();
+async function refreshList() { try { chatList = (await api('/api/chats')).chats || []; } catch {} renderDrawerList(); }
+function openDrawer() {
+  buildDrawer(); $('#drawer').classList.add('on'); $('#scrim').classList.add('on');
+  refreshList();
+}
+// ---------- spodní panel ----------
+const TITLES = { files: 'Soubory v tomto chatu', set: 'Nastavení', trash: 'Koš', chat: 'Chat' };
+function openSheet(name, arg) {
+  sheetName = name;
+  $('#drawer').classList.remove('on');
+  $('#scrim').classList.add('on'); $('#sheet').classList.add('on');
+  document.querySelectorAll('#sh-body .sec').forEach(e => { e.style.display = e.id === 's-' + name ? '' : 'none'; });
+  $('#sh-title').textContent = name === 'chat' ? (arg.title || 'Chat') : TITLES[name];
+  if (name === 'files') loadFiles();
+  else if (name === 'set') { renderKeys(); renderPick(); renderChatSet(); }
+  else if (name === 'trash') loadTrash();
+  else if (name === 'chat') renderChatMenu(arg);
+}
+function closeAll() {
+  sheetName = '';
+  $('#drawer').classList.remove('on'); $('#sheet').classList.remove('on'); $('#scrim').classList.remove('on');
+}
+async function renameChat(id, title) {
+  const n = prompt('Nový název chatu:', title || ''); if (!n || !n.trim()) return;
+  const t = n.trim().slice(0, 80);
+  try {
+    if (cur && id === cur.id) { cur.title = t; if (curSaved) await saveChat(); else updTop(); }
+    else { const c = await api('/api/chats/get?id=' + encodeURIComponent(id)); c.title = t; await api('/api/chats/save', { method: 'POST', headers: JH, body: JSON.stringify({ chat: c }) }); }
+    toast('Přejmenováno'); closeAll(); refreshList();
+  } catch (e) { toast('⚠ ' + e.message); }
+}
+async function removeChat(id) {
+  if (busy && cur && id === cur.id) return toast('Počkej, až doběhne odpověď.');
+  if (!confirm('Smazat tento chat? Přesune se do koše i se svými soubory.')) return;
+  try {
+    if (!(cur && id === cur.id && !curSaved)) await api('/api/chats/delete', { method: 'POST', headers: JH, body: JSON.stringify({ id }) });
+    if (cur && id === cur.id) startChat();
+    toast('Chat je v koši'); closeAll(); refreshList();
+  } catch (e) { toast('⚠ ' + e.message); }
+}
+function actionButtons(c) {
+  const wrap = el('div');
+  const b1 = el('button', 'ghost big', 'Přejmenovat'); b1.onclick = () => renameChat(c.id, c.title);
+  const b2 = el('button', 'danger big', 'Smazat chat'); b2.onclick = () => removeChat(c.id);
+  wrap.append(b1, b2); return wrap;
+}
+function renderChatMenu(c) { const e = $('#s-chat'); e.innerHTML = ''; e.append(actionButtons(c)); }
+function renderChatSet() { const e = $('#chatset'); e.innerHTML = ''; e.append(el('h3', null, 'Tento chat'), actionButtons(cur)); }
+async function loadTrash() {
+  const e = $('#s-trash'); e.innerHTML = '';
+  let l = [];
+  try { l = (await api('/api/chats/trash')).chats || []; } catch (er) { e.append(el('div', 'rk', '⚠ ' + er.message)); return; }
+  if (!l.length) { e.append(el('div', 'rk', 'Koš je prázdný.')); return; }
+  for (const c of l) {
+    const row = el('div', 'frow');
+    row.append(el('span', 'fname', c.title || 'Chat'));
+    const r = el('button', 'ghost', 'Obnovit'); r.onclick = async () => { try { await api('/api/chats/restore', { method: 'POST', headers: JH, body: JSON.stringify({ id: c.id }) }); toast('Obnoveno'); loadTrash(); refreshList(); } catch (er) { toast('⚠ ' + er.message); } };
+    const p = el('button', 'danger', 'Smazat'); p.onclick = async () => { if (!confirm('Smazat natrvalo včetně souborů?')) return; try { await api('/api/chats/purge', { method: 'POST', headers: JH, body: JSON.stringify({ id: c.id }) }); loadTrash(); } catch (er) { toast('⚠ ' + er.message); } };
+    row.append(r, p); e.append(row);
+  }
+}
+// ---------- soubory chatu ----------
+const fmtSize = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+async function uploadFiles(files) {
+  if (!curSaved) await saveChat();
+  const cp = 'chat=' + encodeURIComponent(cur.id);
+  for (const f of files) {
+    fmsg = 'Nahrávám ' + f.name + '…'; const st = $('#fstat'); if (st) st.textContent = fmsg;
+    try {
+      const r = await fetch('/api/upload?' + cp + '&dir=' + encodeURIComponent(fdir) + '&name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'X-MultiAI': '1' }, body: f });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || r.status);
+    } catch (e) { fmsg = '⚠ ' + f.name + ': ' + e.message; await loadFiles(); return; }
+  }
+  fmsg = '✓ Nahráno'; await loadFiles();
+}
+async function loadFiles() {
+  const root = $('#s-files'); root.innerHTML = '';
+  const card = el('div', 'card'), lab = el('label', 'chk');
+  const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!cur.tools; cb.setAttribute('aria-label', 'AI smí pracovat se soubory');
+  cb.onchange = async () => { cur.tools = cb.checked; updAtt(); if (curSaved) await saveChat(); };
+  const tx = el('div'); tx.append(el('div', null, 'AI smí pracovat se soubory'), (() => { const s = el('div', 'rk', 'Nástroje platí jen pro tento chat'); s.style.margin = '0'; return s; })());
+  lab.append(cb, tx); card.append(lab); root.append(card);
+  let j;
+  try { j = await api('/api/files?chat=' + encodeURIComponent(cur.id) + '&path=' + encodeURIComponent(fdir)); }
+  catch (e) { root.append(el('div', 'rk', '⚠ ' + e.message)); return; }
+  root.append(el('div', 'rk', '📁 /' + fdir));
+  const bar = el('div', 'row');
+  const mkb = (t, fn) => { const b = el('button', 'ghost', t); b.onclick = fn; bar.append(b); return b; };
+  if (fdir) mkb('↑ Nahoru', () => { fdir = fdir.split('/').slice(0, -1).join('/'); loadFiles(); });
+  const inp = el('input'); inp.type = 'file'; inp.multiple = true; inp.style.display = 'none';
+  inp.onchange = () => uploadFiles([...inp.files]);
+  mkb('⬆ Nahrát soubory', () => inp.click());
+  mkb('＋ Složka', async () => {
+    const n = prompt('Název nové složky:'); if (!n) return;
+    try { await api('/api/files/mkdir', { method: 'POST', headers: JH, body: JSON.stringify({ chat: cur.id, path: (fdir ? fdir + '/' : '') + n }) }); } catch (e) { fmsg = '⚠ ' + e.message; }
+    loadFiles();
+  });
+  mkb('↻', () => loadFiles());
+  bar.append(inp); root.append(bar);
+  const st = el('div', 'rk'); st.id = 'fstat'; st.textContent = fmsg; root.append(st);
+  if (!j.entries.length) root.append(el('div', 'rk', '(složka je prázdná)'));
+  for (const e of j.entries) {
+    const full = (fdir ? fdir + '/' : '') + e.name;
+    const row = el('div', 'frow');
+    let nm;
+    if (e.dir) { nm = el('span', 'fname', '📁 ' + e.name); nm.style.cursor = 'pointer'; nm.onclick = () => { fdir = full; loadFiles(); }; }
+    else { nm = el('a', 'fname', '📄 ' + e.name); nm.href = dl(full); nm.setAttribute('download', e.name); }
+    const del = el('button', 'ghost', '🗑'); del.setAttribute('aria-label', 'Smazat ' + e.name);
+    del.onclick = async () => {
+      if (!confirm('Přesunout do koše: ' + e.name + '?')) return;
+      try { await api('/api/files/delete', { method: 'POST', headers: JH, body: JSON.stringify({ chat: cur.id, path: full }) }); fmsg = '✓ Přesunuto do koše'; } catch (er) { fmsg = '⚠ ' + er.message; }
+      loadFiles();
+    };
+    row.append(nm, el('span', 'fsize', e.dir ? '' : fmtSize(e.size)), del); root.append(row);
+  }
+  root.append(el('div', 'rk', 'Soubory vidí jen tento chat. Smazané soubory se přesunou do koše.'));
+}
+async function boot() {
+  await init();
+  const inp = $('#inp');
+  inp.oninput = autosize;
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAll(); });
+  updSend();
+  const last = localStorage.getItem('lastChat');
+  if (last) { try { await openChat(last); return; } catch { localStorage.removeItem('lastChat'); } }
+  startChat();
+  if (!state.providers.some(p => p.hasKey)) openSheet('set');
+}
+boot();
 </script></body></html>

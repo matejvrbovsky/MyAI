@@ -1,7 +1,11 @@
 // MULTIAI-TOOLS: nástroje pro práci se soubory v pracovní složce (výchozí ~/multiai-files)
 const fs = require('fs'), path = require('path');
-const ROOT = path.resolve(process.env.MULTIAI_FILES || path.join(process.env.HOME || '.', 'multiai-files'));
-fs.mkdirSync(ROOT, { recursive: true });
+const DEFAULT_ROOT = path.resolve(process.env.MULTIAI_FILES || path.join(process.env.HOME || '.', 'multiai-files'));
+fs.mkdirSync(DEFAULT_ROOT, { recursive: true });
+
+// Celý modul je továrna: každý chat dostane vlastní kořenovou složku (složka se vytvoří až při prvním zápisu).
+function make(ROOT) {
+ROOT = path.resolve(ROOT);
 
 const MAX_TEXT_WRITE = 5 * 1024 * 1024;
 const MAX_READ_FILE = 60 * 1024 * 1024;
@@ -24,7 +28,7 @@ function safe(p) {
   if (abs !== ROOT && !abs.startsWith(ROOT + path.sep)) throw new Error('cesta mimo pracovní složku');
   let probe = abs;
   while (!fs.existsSync(probe) && probe !== ROOT) probe = path.dirname(probe);
-  const rr = fs.realpathSync(ROOT), rp = fs.realpathSync(probe);
+  const rr = fs.existsSync(ROOT) ? fs.realpathSync(ROOT) : ROOT, rp = fs.existsSync(probe) ? fs.realpathSync(probe) : probe;
   if (rp !== rr && !rp.startsWith(rr + path.sep)) throw new Error('cesta mimo pracovní složku (symbolický odkaz)');
   return abs;
 }
@@ -57,6 +61,7 @@ const IMG = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.heic', 
 // ---------- výpis složky ----------
 function listDir(rel) {
   const abs = safe(rel || '');
+  if (abs === ROOT && !fs.existsSync(abs)) return [];
   if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) throw new Error('složka neexistuje: ' + (rel || '/'));
   return fs.readdirSync(abs, { withFileTypes: true })
     .filter(e => !(abs === ROOT && e.name === '.trash'))
@@ -163,7 +168,7 @@ function t_search_text(a) {
   if (a.regex) { try { re = new RegExp(q, icase ? 'i' : ''); } catch { throw new Error('neplatný regulární výraz'); } }
   const needle = icase ? q.toLowerCase() : q;
   const base = safe(a.path || '');
-  if (!fs.existsSync(base)) throw new Error('cesta neexistuje: ' + a.path);
+  if (!fs.existsSync(base)) { if (base === ROOT) return 'Nic nenalezeno (složka je prázdná).'; throw new Error('cesta neexistuje: ' + a.path); }
   const out = []; let files = 0, hits = 0;
   const walk = abs => {
     if (hits >= 200) return;
@@ -405,4 +410,17 @@ function saveUpload(dirRel, name, stream, limit) {
 }
 function mkdirApi(rel) { const abs = safe(rel); if (abs === ROOT) throw new Error('chybí název'); fs.mkdirSync(abs, { recursive: true }); return relp(abs); }
 
-module.exports = { ROOT, TOOL_DEFS, run, listDir, fileInfo, saveUpload, softDelete, mkdirApi };
+function countFiles() {
+  let n = 0;
+  const walk = d => {
+    let es; try { es = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of es) { if (n >= 9999) return; if (e.name === '.trash') continue; if (e.isDirectory()) walk(path.join(d, e.name)); else if (e.isFile()) n++; }
+  };
+  if (fs.existsSync(ROOT)) walk(ROOT);
+  return n;
+}
+return { ROOT, TOOL_DEFS, run, listDir, fileInfo, saveUpload, softDelete, mkdirApi, countFiles };
+}
+
+const base = make(DEFAULT_ROOT);
+module.exports = { ...base, make, chatsDir: path.join(DEFAULT_ROOT, 'chats') };
